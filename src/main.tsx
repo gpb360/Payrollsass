@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { calculatePayRun, createJournalEntry, formatMoney, getDefaultPayDate, getPayPeriodInfo, type EmployeeLine, type PayRunInput } from './payroll';
 import { getSession, hasApiAuth, loadWorkbookPayRunApi, login, logout, saveWorkbookPayRunApi, type AppSession } from './apiClient';
+import { Button, Modal } from './ui';
 import './styles.css';
 
 const STORAGE_KEY = 'payroll-reality:pay-run:v2';
@@ -125,6 +126,8 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   const [theme, setTheme] = useState<Theme>('light');
   const [notice, setNotice] = useState<Notice>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [addingEmployee, setAddingEmployee] = useState(false);
+  const [newEmployeeName, setNewEmployeeName] = useState('');
   const result = useMemo(() => calculatePayRun(input), [input]);
   const journal = useMemo(() => createJournalEntry(result), [result]);
   const periodInfo = useMemo(() => getPayPeriodInfo(input.periodStart, input.periodEnd), [input.periodStart, input.periodEnd]);
@@ -193,8 +196,14 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
 
   function addEmployee() {
     if (!canEditPayroll) return;
-    const name = window.prompt('Employee worksheet name');
-    if (!name?.trim()) return;
+    setNewEmployeeName('');
+    setAddingEmployee(true);
+  }
+
+  function submitAddEmployee(event: React.FormEvent) {
+    event.preventDefault();
+    const name = newEmployeeName.trim();
+    if (!name) return;
     const id = crypto.randomUUID();
     setInput((current) => {
       const nextNumber = current.employees.length + 1;
@@ -205,7 +214,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
           {
             id,
             employeeNumber: `E${String(nextNumber).padStart(4, '0')}`,
-            name: name.trim(),
+            name,
             province: current.province,
             address: '',
             bankingInfo: '',
@@ -234,6 +243,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
     });
     setSelectedEmployeeId(id);
     setActive('Employees');
+    setAddingEmployee(false);
   }
 
   function selectPayRun(payRunName: string) {
@@ -321,6 +331,11 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
         {active === 'Remittances' && <Remittance result={result} />}
         {active === 'Journal Entry' && <Journal journal={journal} exportJournal={exportJournal} />}
       </section>
+      {addingEmployee && <Modal title="Add Employee Worksheet" onClose={() => setAddingEmployee(false)} footer={<><Button type="button" onClick={() => setAddingEmployee(false)}>Cancel</Button><Button className="primary" type="submit" form="add-employee-form">Add Employee</Button></>}>
+        <form id="add-employee-form" onSubmit={submitAddEmployee}>
+          <Field label="Employee worksheet name" value={newEmployeeName} onChange={setNewEmployeeName} />
+        </form>
+      </Modal>}
     </main>
   );
 }
