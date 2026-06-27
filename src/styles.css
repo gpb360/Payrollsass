@@ -532,10 +532,34 @@ thead th { background: var(--surface-2); color: var(--muted); font-size: 12px; f
   gap: 10px;
 }
 .employee-profile { margin-bottom: 18px; }
+.employee-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) minmax(420px, 1.2fr);
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.employee-setup-grid .employee-profile {
+  margin-bottom: 0;
+}
 .profile-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(160px, 1fr));
   gap: 12px;
+}
+.profile-grid.compact {
+  grid-template-columns: 1fr;
+}
+.contract-panel {
+  min-width: 0;
+}
+.contract-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(132px, 1fr));
+  gap: 12px;
+}
+.status-bad {
+  color: #b45309;
+  font-weight: 800;
 }
 .stub-panel {
   position: fixed;
@@ -605,6 +629,6 @@ thead th { background: var(--surface-2); color: var(--muted); font-size: 12px; f
   .details-menu { position: static; width: auto; margin: 14px; }
   .top-actions { margin-left: 0; }
   .main-grid, .lower-grid { padding: 14px; }
-  .two, .mini-metrics, .profile-grid { grid-template-columns: 1fr; }
+  .two, .mini-metrics, .profile-grid, .employee-setup-grid, .contract-grid { grid-template-columns: 1fr; }
   .employee-head { display: grid; grid-template-columns: 1fr; }
 }
