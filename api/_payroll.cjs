@@ -1,5 +1,11 @@
 const { audit, sql } = require('./_lib.cjs');
 
+function dateOnly(value) {
+  if (!value) return '';
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
 async function loadPayRun(current, fallback) {
   if (!current.companyId) return null;
   const companies = await sql()`select * from companies where id = ${current.companyId} limit 1`;
@@ -38,9 +44,9 @@ async function loadPayRun(current, fallback) {
     payRunName: payRun?.generated_name ?? fallback.payRunName,
     payFrequency: Number(payRun?.pay_frequency ?? fallback.payFrequency),
     otMultiplier: Number(payRun?.ot_multiplier ?? fallback.otMultiplier),
-    periodStart: payRun?.period_start ?? fallback.periodStart,
-    periodEnd: payRun?.period_end ?? fallback.periodEnd,
-    payDate: payRun?.pay_date ?? fallback.payDate,
+    periodStart: dateOnly(payRun?.period_start ?? fallback.periodStart),
+    periodEnd: dateOnly(payRun?.period_end ?? fallback.periodEnd),
+    payDate: dateOnly(payRun?.pay_date ?? fallback.payDate),
     employees: employees.map((employee, index) => {
       const line = lines.find((item) => item.employee_id === employee.id) ?? {};
       return {

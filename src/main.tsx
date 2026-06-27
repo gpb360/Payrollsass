@@ -129,6 +129,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   const journal = useMemo(() => createJournalEntry(result), [result]);
   const periodInfo = useMemo(() => getPayPeriodInfo(input.periodStart, input.periodEnd), [input.periodStart, input.periodEnd]);
   const payRunOptions = useMemo(() => buildDemoPayRuns(input), [input]);
+  const topDateRange = useMemo(() => formatDateRange(input.periodStart, input.periodEnd), [input.periodStart, input.periodEnd]);
   const canEditPayroll = !hasApiAuth || (session?.role === 'admin' && !session.readOnly);
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(input)), [input]);
@@ -299,7 +300,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
           <label className="top-select"><span>Pay Run</span><select value={input.payRunName} onChange={(event) => selectPayRun(event.target.value)}>{payRunOptions.map((payRun) => <option key={payRun.payRunName} value={payRun.payRunName}>{payRun.payRunName}</option>)}</select></label>
           <span className="chip">Draft</span>
           <a className="source-link" href={result.formulaSource.currentYearUrl} target="_blank" rel="noreferrer">CRA source - {result.formulaSource.status}</a>
-          <span>{input.periodStart} - {input.periodEnd}</span>
+          <span className="date-range">{topDateRange}</span>
           <span className="chip">{hasApiAuth ? session?.email ?? 'Signed in' : 'Local demo'}</span>
           <div className="top-actions">
             {hasApiAuth && <button onClick={async () => { await logout(); onSession(null); }}>Sign out</button>}
@@ -403,6 +404,18 @@ function addDays(value: string, days: number) {
   if (!Number.isFinite(date.getTime())) return '';
   date.setDate(date.getDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function formatDateRange(start: string, end: string) {
+  const startLabel = formatDateLabel(start);
+  const endLabel = formatDateLabel(end);
+  return startLabel && endLabel ? `${startLabel} - ${endLabel}` : 'No pay period selected';
+}
+
+function formatDateLabel(value: string) {
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
 }
 
 function Dashboard(props: { input: PayRunInput; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; addEmployee: () => void; result: ReturnType<typeof calculatePayRun>; journal: ReturnType<typeof createJournalEntry>; exportJournal: () => void; canEditPayroll: boolean }) {
