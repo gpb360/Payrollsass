@@ -342,11 +342,12 @@ function buildDemoPayRuns(input: PayRunInput) {
   const baseStart = addDays(input.periodStart, (12 - currentPeriod) * 14);
   const baseEnd = addDays(input.periodEnd, (12 - currentPeriod) * 14);
   const basePayDate = addDays(input.payDate, (12 - currentPeriod) * 14);
+  const payrollYear = (baseStart || input.periodStart || seed.periodStart).slice(0, 4);
   return [11, 12, 13].map((periodNumber) => {
     const offset = (periodNumber - 12) * 14;
     return {
       ...input,
-      payRunName: `${baseStart.slice(0, 4)}-P${String(periodNumber).padStart(2, '0')} Bi-Weekly`,
+      payRunName: `${payrollYear}-P${String(periodNumber).padStart(2, '0')} Bi-Weekly`,
       periodStart: addDays(baseStart, offset),
       periodEnd: addDays(baseEnd, offset),
       payDate: addDays(basePayDate, offset),
@@ -385,6 +386,7 @@ function roundMoney(value: number) {
 
 function addDays(value: string, days: number) {
   const date = new Date(`${value}T00:00:00`);
+  if (!Number.isFinite(date.getTime())) return '';
   date.setDate(date.getDate() + days);
   return date.toISOString().slice(0, 10);
 }

@@ -58,5 +58,7 @@ assert.deepEqual(getPayPeriodInfo('2026-07-01', '2026-07-15'), { label: 'Semi-Mo
 assert.deepEqual(getPayPeriodInfo('2026-07-01', '2026-07-31'), { label: 'Monthly', periodsPerYear: 12, days: 31 });
 assert.equal(getPayPeriodInfo('2026-07-01', '2026-07-21').label, 'Custom');
 assert.equal(getDefaultPayDate('2026-07-14'), '2026-07-15');
+assert.equal(getDefaultPayDate(''), '');
+assert.equal(calculatePayRun({ ...input, payDate: '' }).remittanceDueDate, '');
 
 console.log('payroll self-check passed');

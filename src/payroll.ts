@@ -149,6 +149,7 @@ export function getPayPeriodInfo(periodStart: string, periodEnd: string): PayPer
 
 export function getDefaultPayDate(periodEnd: string) {
   const end = parseLocalDate(periodEnd);
+  if (!isValidDate(end)) return '';
   end.setDate(end.getDate() + 1);
   return isoDate(end);
 }
@@ -218,6 +219,7 @@ export function createJournalEntry(result: PayRunResult) {
 
 export function getRemittanceDueDate(payDate: string, type: RemitterType) {
   const date = parseLocalDate(payDate);
+  if (!isValidDate(date)) return '';
   if (type === 'quarterly') {
     const month = date.getMonth();
     const year = date.getFullYear() + (month >= 9 ? 1 : 0);
@@ -236,11 +238,16 @@ export function formatMoney(value: number) {
 }
 
 function isoDate(date: Date) {
+  if (!isValidDate(date)) return '';
   return date.toISOString().slice(0, 10);
 }
 
 function parseLocalDate(value: string) {
   return new Date(`${value}T00:00:00`);
+}
+
+function isValidDate(date: Date) {
+  return Number.isFinite(date.getTime());
 }
 
 function round(value: number) {
