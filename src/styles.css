@@ -53,6 +53,12 @@ p { text-wrap: pretty; }
   display: grid;
   grid-template-columns: 222px minmax(0, 1fr);
   min-height: 100vh;
+  transition-property: grid-template-columns;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease);
+}
+.shell.sidebar-collapsed {
+  grid-template-columns: 76px minmax(0, 1fr);
 }
 
 .sidebar {
@@ -61,13 +67,14 @@ p { text-wrap: pretty; }
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
+  overflow: hidden;
 }
 
 .brand {
   display: flex;
   gap: 10px;
   align-items: center;
-  margin-bottom: 28px;
+  margin-bottom: 14px;
 }
 
 .brand span {
@@ -84,6 +91,14 @@ p { text-wrap: pretty; }
 
 .brand strong, .brand small { display: block; }
 .brand small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.sidebar-collapsed .brand {
+  justify-content: center;
+}
+.sidebar-collapsed .brand div,
+.sidebar-collapsed .nav-label,
+.sidebar-collapsed .fineprint {
+  display: none;
+}
 
 nav { display: grid; gap: 6px; }
 .nav {
@@ -95,9 +110,31 @@ nav { display: grid; gap: 6px; }
   border-radius: 8px;
   cursor: pointer;
   min-height: 44px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   transition-property: background-color, color, box-shadow, scale;
   transition-duration: 150ms;
   transition-timing-function: var(--ease);
+}
+.nav-icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0;
+}
+.nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nav:hover {
   background: var(--surface-2);
@@ -111,7 +148,23 @@ nav { display: grid; gap: 6px; }
   font-weight: 750;
   box-shadow: inset 3px 0 0 var(--blue);
 }
+.nav.active .nav-icon {
+  background: var(--blue);
+  color: white;
+}
 .nav.ghost { margin-top: 18px; color: var(--muted); border: 1px solid var(--line); }
+.collapse-toggle {
+  margin-bottom: 14px;
+}
+.sidebar-collapsed .nav {
+  justify-content: center;
+  padding: 10px;
+}
+.sidebar-collapsed .nav-icon {
+  flex-basis: 32px;
+  width: 32px;
+  height: 32px;
+}
 .fineprint { margin-top: auto; color: var(--muted); font-size: 12px; line-height: 1.5; }
 
 .workspace { min-width: 0; }

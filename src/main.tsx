@@ -11,6 +11,14 @@ type Section = typeof sections[number];
 type Theme = 'light' | 'dark';
 type Notice = { tone: 'ok' | 'warning'; text: string } | null;
 const employeeSelfEditFields = new Set<keyof EmployeeLine>(['address', 'bankingInfo', 'contactNumber']);
+const sectionIcons: Record<Section, string> = {
+  'Company Setup': 'Co',
+  Employees: 'Em',
+  'Payroll Run': 'Pr',
+  'Payroll Review': 'Rv',
+  Remittances: 'Re',
+  'Journal Entry': 'Je',
+};
 
 const employees: EmployeeLine[] = [
   line('1', 'Anderson, Michael', 0, 38.46, 80, 0, 150),
@@ -128,6 +136,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [addingEmployee, setAddingEmployee] = useState(false);
   const [newEmployeeName, setNewEmployeeName] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const result = useMemo(() => calculatePayRun(input), [input]);
   const journal = useMemo(() => createJournalEntry(result), [result]);
   const periodInfo = useMemo(() => getPayPeriodInfo(input.periodStart, input.periodEnd), [input.periodStart, input.periodEnd]);
@@ -304,11 +313,12 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   }
 
   return (
-    <main className="shell">
+    <main className={sidebarCollapsed ? 'shell sidebar-collapsed' : 'shell'}>
       <aside className="sidebar">
         <div className="brand"><span>R</span><div><strong>Payroll Reality</strong><small>Canadian Payroll</small></div></div>
-        <nav>{sections.map((section) => <button className={section === active ? 'nav active' : 'nav'} onClick={() => setActive(section)} key={section}>{section}</button>)}</nav>
-        <button className="nav ghost" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? 'Dark' : 'Light'} Theme</button>
+        <button className="nav collapse-toggle" type="button" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}><span className="nav-icon">{sidebarCollapsed ? '>' : '<'}</span><span className="nav-label">{sidebarCollapsed ? 'Expand' : 'Collapse'}</span></button>
+        <nav>{sections.map((section) => <button className={section === active ? 'nav active' : 'nav'} onClick={() => setActive(section)} key={section} title={sidebarCollapsed ? section : undefined}><span className="nav-icon">{sectionIcons[section]}</span><span className="nav-label">{section}</span></button>)}</nav>
+        <button className="nav ghost" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} title={sidebarCollapsed ? `${theme === 'light' ? 'Dark' : 'Light'} Theme` : undefined}><span className="nav-icon">{theme === 'light' ? 'Dk' : 'Lt'}</span><span className="nav-label">{theme === 'light' ? 'Dark' : 'Light'} Theme</span></button>
         <p className="fineprint">Calculation assist only. Validate against CRA PDOC before final payroll.</p>
       </aside>
 
