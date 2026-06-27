@@ -72,7 +72,8 @@ async function loadPayRun(current, fallback) {
 }
 
 async function savePayRun(current, input, result, status = 'draft') {
-  if (current.readOnly || current.role !== 'admin') throw new Error('Read-only session cannot save payroll changes');
+  if (current.readOnly) throw new Error('Read-only session cannot save payroll changes');
+  if (current.role !== 'admin') throw new Error('Admin access required to save payroll changes');
   if (!current.companyId) throw new Error('No company is linked to this session');
 
   const sources = await sql()`

@@ -10,6 +10,6 @@ module.exports = async function handler(req, res) {
     await savePayRun(current, input, result, 'draft');
     return send(res, 200, { ok: true });
   } catch (error) {
-    return send(res, current.readOnly ? 403 : 500, { error: error.message });
+    return send(res, current.readOnly || current.role !== 'admin' ? 403 : 500, { error: error.message });
   }
 };
