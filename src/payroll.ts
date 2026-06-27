@@ -52,6 +52,10 @@ export type PayPeriodInfo = {
 
 export type EmployeeResult = EmployeeLine & {
   grossPay: number;
+  minimumWage: number;
+  minimumWageRequiredPay: number;
+  minimumWageShortfall: number;
+  salaryCoveredHours: number;
   cpp: number;
   ei: number;
   federalTax: number;
@@ -100,6 +104,15 @@ export type FormulaSource = {
   status: 'current' | 'stale';
 };
 
+export type MinimumWageRate = {
+  province: string;
+  jurisdiction: string;
+  rate: number;
+  effectiveDate: string;
+  sourceUrl: string;
+  status: 'mock';
+};
+
 export const CURRENT_FORMULA_SOURCE: FormulaSource = {
   name: 'CRA T4127 Payroll Deductions Formulas',
   edition: '123rd edition',
@@ -121,6 +134,24 @@ const PROVINCIAL_FLAT_ESTIMATE: Record<string, number> = {
   NT: 0.059, NU: 0.04, ON: 0.0505, PE: 0.0965, SK: 0.105, YT: 0.064,
 };
 
+export const MINIMUM_WAGE_SOURCE_URL = 'https://minwage-salairemin.service.canada.ca/en/general.html';
+
+export const MINIMUM_WAGE_RATES: MinimumWageRate[] = [
+  { province: 'AB', jurisdiction: 'Alberta', rate: 15, effectiveDate: '2018-10-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'BC', jurisdiction: 'British Columbia', rate: 18.25, effectiveDate: '2026-06-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'MB', jurisdiction: 'Manitoba', rate: 16, effectiveDate: '2025-10-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'NB', jurisdiction: 'New Brunswick', rate: 15.9, effectiveDate: '2026-04-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'NL', jurisdiction: 'Newfoundland and Labrador', rate: 16.35, effectiveDate: '2026-04-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'NS', jurisdiction: 'Nova Scotia', rate: 16.75, effectiveDate: '2026-04-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'NT', jurisdiction: 'Northwest Territories', rate: 16.95, effectiveDate: '2025-09-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'NU', jurisdiction: 'Nunavut', rate: 19.75, effectiveDate: '2025-01-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'ON', jurisdiction: 'Ontario', rate: 17.6, effectiveDate: '2025-10-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'PE', jurisdiction: 'Prince Edward Island', rate: 17, effectiveDate: '2026-04-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'QC', jurisdiction: 'Quebec', rate: 16.6, effectiveDate: '2026-05-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'SK', jurisdiction: 'Saskatchewan', rate: 15.35, effectiveDate: '2025-10-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+  { province: 'YT', jurisdiction: 'Yukon', rate: 18.51, effectiveDate: '2026-04-01', sourceUrl: MINIMUM_WAGE_SOURCE_URL, status: 'mock' },
+];
+
 export function calculatePayRun(input: PayRunInput): PayRunResult {
   const rows = input.employees.map((employee) => calculateEmployee(employee, employee.province || input.province, input.payFrequency || 26, input.otMultiplier || 1.5));
   const totals = sumRows(rows);
@@ -131,7 +162,10 @@ export function calculatePayRun(input: PayRunInput): PayRunResult {
     totals,
     remittanceDueDate: getRemittanceDueDate(input.payDate, input.remitterType),
     remittanceTotal: round(totals.employeeDeductions - rows.reduce((sum, row) => sum + row.otherDeductions, 0) + totals.employerContributions),
-    warnings: ['Federal and provincial tax are estimates until CRA T4127 provincial tables are encoded. Quebec requires Revenu Quebec QPP/QPIP/source-deduction formulas.'],
+    warnings: [
+      'Federal and provincial tax are estimates until CRA T4127 provincial tables are encoded. Quebec requires Revenu Quebec QPP/QPIP/source-deduction formulas.',
+      ...rows.filter((row) => row.minimumWageShortfall > 0).map((row) => `${row.name} is ${formatMoney(row.minimumWageShortfall)} below the mock minimum-wage floor for ${row.province}.`),
+    ],
   };
 }
 
@@ -159,6 +193,11 @@ function calculateEmployee(employee: EmployeeLine, province: string, payFrequenc
   const overtimeHours = employee.overtimeHours + Math.max(0, employee.regularHours - 80);
   const wages = employee.salary > 0 ? employee.salary : employee.hourlyRate * regularHours + employee.hourlyRate * otMultiplier * overtimeHours;
   const grossPay = round(wages + employee.vacationPaid);
+  const wageRate = getMinimumWageRate(province);
+  const minimumWage = wageRate?.rate ?? 0;
+  const minimumWageRequiredPay = round(minimumWage * regularHours + minimumWage * otMultiplier * overtimeHours);
+  const minimumWageShortfall = round(Math.max(0, minimumWageRequiredPay - wages));
+  const salaryCoveredHours = minimumWage > 0 ? round(employee.salary / minimumWage) : 0;
   const cppBase = Math.max(0, grossPay - CPP_BASIC_EXEMPTION / payFrequency);
   const cpp = employee.cppExempt ? 0 : round(Math.min(cppBase * CPP_RATE, Math.max(0, CPP_MAX - employee.ytdCpp)));
   const ei = employee.eiExempt ? 0 : round(Math.min(grossPay * EI_RATE, Math.max(0, EI_MAX - employee.ytdEi)));
@@ -173,7 +212,11 @@ function calculateEmployee(employee: EmployeeLine, province: string, payFrequenc
   const vacationAccrued = round(wages * employee.vacationRate);
   const netPay = round(grossPay - employeeDeductions);
   const employerCost = round(grossPay + employerContributions + vacationAccrued);
-  return { ...employee, regularHours, overtimeHours, rspContribution, groupInsurance, grossPay, cpp, ei, federalTax, provincialTax, employeeDeductions, employerContributions, netPay, vacationAccrued, employerCost };
+  return { ...employee, regularHours, overtimeHours, minimumWage, minimumWageRequiredPay, minimumWageShortfall, salaryCoveredHours, rspContribution, groupInsurance, grossPay, cpp, ei, federalTax, provincialTax, employeeDeductions, employerContributions, netPay, vacationAccrued, employerCost };
+}
+
+export function getMinimumWageRate(province: string) {
+  return MINIMUM_WAGE_RATES.find((rate) => rate.province === province);
 }
 
 function sumRows(rows: EmployeeResult[]) {

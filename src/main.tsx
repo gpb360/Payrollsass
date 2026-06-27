@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { calculatePayRun, createJournalEntry, formatMoney, getDefaultPayDate, getPayPeriodInfo, type EmployeeLine, type PayRunInput } from './payroll';
+import { MINIMUM_WAGE_RATES, calculatePayRun, createJournalEntry, formatMoney, getDefaultPayDate, getPayPeriodInfo, type EmployeeLine, type PayRunInput } from './payroll';
 import { getSession, hasApiAuth, loadWorkbookPayRunApi, login, logout, saveWorkbookPayRunApi, type AppSession } from './apiClient';
 import { Button, Modal } from './ui';
 import './styles.css';
@@ -324,7 +324,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
         {notice && <div className={notice.tone === 'ok' ? 'notice ok' : 'notice warning'}>{notice.text}</div>}
         {detailsOpen && <div className="details-menu right"><PayRunDetails input={input} patch={patch} updateEmployee={updateEmployee} result={result} periodInfo={periodInfo} canEditPayroll={canEditPayroll} /></div>}
 
-        {active === 'Company Setup' && <Company input={input} patch={patch} canEditPayroll={canEditPayroll} />}
+        {active === 'Company Setup' && <Company input={input} result={result} patch={patch} canEditPayroll={canEditPayroll} />}
         {active === 'Employees' && <EmployeePortal input={input} result={result} updateEmployee={updateEmployee} addEmployee={addEmployee} selectedEmployeeId={selectedEmployeeId} setSelectedEmployeeId={setSelectedEmployeeId} canEditPayroll={canEditPayroll} />}
         {active === 'Payroll Run' && <Dashboard input={input} updateEmployee={updateEmployee} addEmployee={addEmployee} result={result} journal={journal} exportJournal={exportJournal} canEditPayroll={canEditPayroll} />}
         {active === 'Payroll Review' && <Review result={result} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />}
@@ -340,8 +340,17 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   );
 }
 
-function Company({ input, patch, canEditPayroll }: { input: PayRunInput; patch: (patch: Partial<PayRunInput>) => void; canEditPayroll: boolean }) {
-  return <section className="panel narrow"><h2>Company Setup</h2><Field label="Company" value={input.companyName} onChange={(companyName) => patch({ companyName })} disabled={!canEditPayroll} /><Select label="Default Province" value={input.province} values={['AB','BC','MB','NB','NL','NS','NT','NU','ON','PE','QC','SK','YT']} onChange={(province) => patch({ province })} disabled={!canEditPayroll} /><Select label="Remitter type" value={input.remitterType} values={['quarterly','regular','accelerated1']} onChange={(remitterType) => patch({ remitterType: remitterType as PayRunInput['remitterType'] })} disabled={!canEditPayroll} /><NumberField label="OT Multiplier" value={input.otMultiplier} onChange={(otMultiplier) => patch({ otMultiplier })} disabled={!canEditPayroll} /></section>;
+function Company({ input, result, patch, canEditPayroll }: { input: PayRunInput; result: ReturnType<typeof calculatePayRun>; patch: (patch: Partial<PayRunInput>) => void; canEditPayroll: boolean }) {
+  return <><section className="panel narrow"><h2>Company Setup</h2><Field label="Company" value={input.companyName} onChange={(companyName) => patch({ companyName })} disabled={!canEditPayroll} /><Select label="Default Province" value={input.province} values={['AB','BC','MB','NB','NL','NS','NT','NU','ON','PE','QC','SK','YT']} onChange={(province) => patch({ province })} disabled={!canEditPayroll} /><Select label="Remitter type" value={input.remitterType} values={['quarterly','regular','accelerated1']} onChange={(remitterType) => patch({ remitterType: remitterType as PayRunInput['remitterType'] })} disabled={!canEditPayroll} /><NumberField label="OT Multiplier" value={input.otMultiplier} onChange={(otMultiplier) => patch({ otMultiplier })} disabled={!canEditPayroll} /></section><MinimumWageMockTable result={result} /></>;
+}
+
+function MinimumWageMockTable({ result }: { result: ReturnType<typeof calculatePayRun> }) {
+  return <section className="panel wage-panel"><div className="panel-title"><h2>Minimum Wage Mock Check</h2><a className="source-link" href="https://minwage-salairemin.service.canada.ca/en/general.html" target="_blank" rel="noreferrer">Government source</a></div><p className="search-note">Mock compliance table. It warns when salary or hourly pay is below province wage floor; it does not change payroll amounts.</p><div className="table-wrap"><table><thead><tr><th>Province</th><th>Rate</th><th>Effective</th><th>Employees</th><th>Required Pay</th><th>Shortfall</th></tr></thead><tbody>{MINIMUM_WAGE_RATES.map((rate) => {
+    const rows = result.rows.filter((row) => row.province === rate.province);
+    const required = roundMoney(rows.reduce((sum, row) => sum + row.minimumWageRequiredPay, 0));
+    const shortfall = roundMoney(rows.reduce((sum, row) => sum + row.minimumWageShortfall, 0));
+    return <tr key={rate.province}><td>{rate.province} - {rate.jurisdiction}</td><td>{formatMoney(rate.rate)} / hr</td><td>{rate.effectiveDate}</td><td>{rows.length}</td><td>{formatMoney(required)}</td><td className={shortfall > 0 ? 'warning-cell' : ''}>{formatMoney(shortfall)}</td></tr>;
+  })}</tbody></table></div></section>;
 }
 
 function EmployeePortal({ input, result, updateEmployee, addEmployee, selectedEmployeeId, setSelectedEmployeeId, canEditPayroll }: { input: PayRunInput; result: ReturnType<typeof calculatePayRun>; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; addEmployee: () => void; selectedEmployeeId: string; setSelectedEmployeeId: (id: string) => void; canEditPayroll: boolean }) {

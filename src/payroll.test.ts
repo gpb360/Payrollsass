@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { calculatePayRun, createJournalEntry, getDefaultPayDate, getPayPeriodInfo, getRemittanceDueDate, type PayRunInput } from './payroll';
+import { MINIMUM_WAGE_RATES, calculatePayRun, createJournalEntry, getDefaultPayDate, getPayPeriodInfo, getRemittanceDueDate, type PayRunInput } from './payroll';
 
 const input: PayRunInput = {
   companyName: 'ABC Consulting Inc.',
@@ -21,6 +21,9 @@ const result = calculatePayRun(input);
 const weeklyResult = calculatePayRun({ ...input, payFrequency: 52, periodEnd: '2026-07-07' });
 assert.equal(result.rows.length, 2);
 assert.equal(result.rows[0].grossPay, 3268);
+assert.equal(MINIMUM_WAGE_RATES.length, 13);
+assert.equal(result.rows[0].minimumWage, 17.6);
+assert.equal(result.rows[0].minimumWageShortfall, 0);
 assert.equal(result.rows[0].cpp, 186.44);
 assert.equal(result.rows[0].ei, 53.27);
 assert.equal(result.totals.grossPay, 5768);
@@ -30,6 +33,7 @@ assert.notEqual(weeklyResult.totals.netPay, result.totals.netPay);
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], cppExempt: true, eiExempt: true }] }).rows[0].cpp, 0);
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], cppExempt: true, eiExempt: true }] }).rows[0].ei, 0);
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], vacationPaid: 200, extraTax: 10, vacationRate: 0.06, chequeNumber: '1001' }] }).rows[0].vacationAccrued, 196.08);
+assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], salary: 1000, hourlyRate: 0, regularHours: 80, overtimeHours: 0 }] }).rows[0].minimumWageShortfall, 408);
 assert.equal(result.totals.rspContribution, 175);
 assert.equal(result.totals.groupInsurance, 57);
 assert.equal(result.remittanceDueDate, '2026-08-15');
