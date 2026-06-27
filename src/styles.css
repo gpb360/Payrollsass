@@ -96,15 +96,21 @@ nav { display: grid; gap: 6px; }
 
 .workspace { min-width: 0; }
 .topbar {
-  height: 66px;
+  min-height: 70px;
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 0 24px;
+  gap: 12px;
+  padding: 10px 24px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(20, 32, 52, 0.02);
 }
-.topbar select { max-width: 220px; }
+.topbar > select {
+  max-width: 220px;
+  height: 38px;
+  font-weight: 750;
+  background: var(--surface);
+}
 .top-select {
   display: flex;
   align-items: center;
@@ -130,7 +136,8 @@ nav { display: grid; gap: 6px; }
   border-radius: 999px;
   padding: 4px 10px;
 }
-.top-actions { margin-left: auto; display: flex; gap: 10px; }
+.top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.top-actions button { height: 38px; padding-inline: 12px; }
 
 .details-menu {
   position: absolute;
@@ -164,6 +171,12 @@ input:focus, select:focus {
   outline: 2px solid color-mix(in srgb, var(--blue), transparent 72%);
   border-color: var(--blue);
   background: var(--input-focus);
+}
+input:disabled, select:disabled, button:disabled {
+  cursor: default;
+  color: var(--muted);
+  background: var(--surface-2);
+  opacity: 0.78;
 }
 .primary { background: var(--blue); border-color: var(--blue); color: white; }
 
@@ -212,17 +225,6 @@ h2 { margin: 0 0 16px; font-size: 16px; }
 .source-card small { margin-top: 3px; }
 .source-card a { color: var(--blue); font-weight: 750; text-decoration: none; white-space: nowrap; }
 
-.workbook-inputs {
-  margin: 4px 0 14px;
-}
-.workbook-inputs h3 {
-  margin: 0 0 10px;
-  color: var(--muted);
-  font-size: 12px;
-  text-transform: uppercase;
-}
-.workbook-inputs th, .workbook-inputs td { padding: 8px 9px; }
-
 .toolbar {
   display: flex;
   gap: 10px;
@@ -232,6 +234,10 @@ h2 { margin: 0 0 16px; font-size: 16px; }
 .active-tool { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
 .search-note { margin: -2px 0 10px; color: var(--muted); font-size: 12px; }
 .search-hit td { background: color-mix(in srgb, var(--blue-soft), transparent 45%); }
+.selected-row td {
+  background: var(--blue-soft);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--blue), transparent 72%), inset 0 -1px 0 color-mix(in srgb, var(--blue), transparent 72%);
+}
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -339,11 +345,68 @@ thead th { background: var(--surface-2); color: var(--muted); font-size: 12px; f
   min-width: 260px;
   margin-bottom: 0;
 }
+.employee-actions {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
 .employee-profile { margin-bottom: 18px; }
 .profile-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(160px, 1fr));
   gap: 12px;
+}
+.stub-panel {
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 0 auto;
+  width: min(480px, 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -18px 0 42px rgba(20, 32, 52, 0.16);
+  padding: 18px;
+  overflow: auto;
+}
+.stub-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.stub-card span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.stub-card h2 { margin: 4px 0; font-size: 24px; }
+.stub-card p { margin: 0 0 18px; color: var(--muted); }
+.stub-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.stub-card h3 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stub-card dl { margin: 0; border-top: 1px solid var(--line); }
+.stub-card dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.stub-card dt { color: var(--muted); }
+.stub-card dd { margin: 0; font-weight: 750; }
+@media print {
+  .shell > :not(.workspace), .topbar, .notice, .employee-page > :not(.stub-panel), .stub-actions { display: none !important; }
+  .workspace, .employee-page { padding: 0; }
+  .stub-panel { position: static; width: auto; border: 0; box-shadow: none; }
 }
 @media (max-width: 1000px) {
   .shell, .main-grid, .lower-grid { grid-template-columns: 1fr; }
