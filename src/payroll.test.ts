@@ -24,6 +24,8 @@ assert.equal(result.rows[0].grossPay, 3268);
 assert.equal(MINIMUM_WAGE_RATES.length, 13);
 assert.equal(result.rows[0].minimumWage, 17.6);
 assert.equal(result.rows[0].minimumWageShortfall, 0);
+assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[1], salary: 78000, contractHoursPerWeek: 37.5, paidWeeksPerYear: 52 }] }).rows[0].hourlyRate, 40);
+assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], regularHours: 90, overtimeHours: 0 }] }).rows[0].overtimeHours, 2);
 assert.equal(result.rows[0].cpp, 186.44);
 assert.equal(result.rows[0].ei, 53.27);
 assert.equal(result.totals.grossPay, 5768);

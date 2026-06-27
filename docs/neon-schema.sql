@@ -56,6 +56,8 @@ create table if not exists employee_pay_settings (
   employee_id uuid not null references employees(id) on delete cascade,
   salary numeric not null default 0,
   hourly_rate numeric not null default 0,
+  contract_hours_per_week numeric not null default 40,
+  paid_weeks_per_year numeric not null default 52,
   vacation_rate numeric not null default 0.04,
   cpp_qpp_exempt boolean not null default false,
   ei_exempt boolean not null default false,
@@ -63,6 +65,9 @@ create table if not exists employee_pay_settings (
   effective_from date not null,
   unique (employee_id, effective_from)
 );
+
+alter table employee_pay_settings add column if not exists contract_hours_per_week numeric not null default 40;
+alter table employee_pay_settings add column if not exists paid_weeks_per_year numeric not null default 52;
 
 create table if not exists formula_sources (
   id uuid primary key default gen_random_uuid(),

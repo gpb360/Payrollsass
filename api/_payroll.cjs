@@ -20,7 +20,7 @@ async function loadPayRun(current, fallback) {
   `;
   const payRun = payRuns[0];
   const employees = await sql()`
-    select e.*, eps.salary, eps.hourly_rate, eps.vacation_rate, eps.cpp_qpp_exempt, eps.ei_exempt, eps.qpip_exempt
+    select e.*, eps.salary, eps.hourly_rate, eps.contract_hours_per_week, eps.paid_weeks_per_year, eps.vacation_rate, eps.cpp_qpp_exempt, eps.ei_exempt, eps.qpip_exempt
     from employees e
     left join lateral (
       select * from employee_pay_settings eps
@@ -60,6 +60,8 @@ async function loadPayRun(current, fallback) {
         contactNumber: employee.contact_number ?? '',
         salary: Number(line.salary ?? employee.salary ?? 0),
         hourlyRate: Number(line.hourly_rate ?? employee.hourly_rate ?? 0),
+        contractHoursPerWeek: Number(employee.contract_hours_per_week ?? 40),
+        paidWeeksPerYear: Number(employee.paid_weeks_per_year ?? 52),
         regularHours: Number(line.regular_hours ?? 0),
         overtimeHours: Number(line.overtime_hours ?? 0),
         vacationPaid: Number(line.vacation_paid ?? 0),
@@ -104,9 +106,9 @@ async function savePayRun(current, input, result, status = 'draft') {
       on conflict (id) do update set employee_number = excluded.employee_number, display_name = excluded.display_name, province = excluded.province, address = excluded.address, banking_info = excluded.banking_info, contact_number = excluded.contact_number
     `;
     await sql()`
-      insert into employee_pay_settings (employee_id, salary, hourly_rate, vacation_rate, cpp_qpp_exempt, ei_exempt, qpip_exempt, effective_from)
-      values (${row.id}, ${row.salary}, ${row.hourlyRate}, ${row.vacationRate}, ${row.cppExempt}, ${row.eiExempt}, ${row.qpipExempt ?? true}, ${input.periodStart})
-      on conflict (employee_id, effective_from) do update set salary = excluded.salary, hourly_rate = excluded.hourly_rate, vacation_rate = excluded.vacation_rate, cpp_qpp_exempt = excluded.cpp_qpp_exempt, ei_exempt = excluded.ei_exempt, qpip_exempt = excluded.qpip_exempt
+      insert into employee_pay_settings (employee_id, salary, hourly_rate, contract_hours_per_week, paid_weeks_per_year, vacation_rate, cpp_qpp_exempt, ei_exempt, qpip_exempt, effective_from)
+      values (${row.id}, ${row.salary}, ${row.hourlyRate}, ${row.contractHoursPerWeek ?? 40}, ${row.paidWeeksPerYear ?? 52}, ${row.vacationRate}, ${row.cppExempt}, ${row.eiExempt}, ${row.qpipExempt ?? true}, ${input.periodStart})
+      on conflict (employee_id, effective_from) do update set salary = excluded.salary, hourly_rate = excluded.hourly_rate, contract_hours_per_week = excluded.contract_hours_per_week, paid_weeks_per_year = excluded.paid_weeks_per_year, vacation_rate = excluded.vacation_rate, cpp_qpp_exempt = excluded.cpp_qpp_exempt, ei_exempt = excluded.ei_exempt, qpip_exempt = excluded.qpip_exempt
     `;
     await sql()`
       insert into pay_run_lines (pay_run_id, employee_id, salary, hourly_rate, regular_hours, overtime_hours, vacation_paid, rsp, extra_tax, other_deductions, group_insurance, gross_pay, cpp, ei, federal_tax, provincial_tax, net_pay, vacation_accrued, vacation_balance, cheque_number)

@@ -11,6 +11,8 @@ export type EmployeeLine = {
   contactNumber: string;
   salary: number;
   hourlyRate: number;
+  contractHoursPerWeek?: number;
+  paidWeeksPerYear?: number;
   regularHours: number;
   overtimeHours: number;
   vacationRate: number;
@@ -56,6 +58,8 @@ export type EmployeeResult = EmployeeLine & {
   minimumWageRequiredPay: number;
   minimumWageShortfall: number;
   salaryCoveredHours: number;
+  derivedHourlyRate: number;
+  overtimeThresholdHours: number;
   cpp: number;
   ei: number;
   federalTax: number;
@@ -134,6 +138,14 @@ const PROVINCIAL_FLAT_ESTIMATE: Record<string, number> = {
   NT: 0.059, NU: 0.04, ON: 0.0505, PE: 0.0965, SK: 0.105, YT: 0.064,
 };
 
+const DEFAULT_CONTRACT_HOURS_PER_WEEK = 40;
+const DEFAULT_PAID_WEEKS_PER_YEAR = 52;
+
+const PROVINCIAL_OT_THRESHOLD_WEEKLY: Record<string, number> = {
+  AB: 44, BC: 40, MB: 40, NB: 44, NL: 40, NS: 48, NT: 40,
+  NU: 40, ON: 44, PE: 48, QC: 40, SK: 40, YT: 40,
+};
+
 export const MINIMUM_WAGE_SOURCE_URL = 'https://minwage-salairemin.service.canada.ca/en/general.html';
 
 export const MINIMUM_WAGE_RATES: MinimumWageRate[] = [
@@ -153,7 +165,8 @@ export const MINIMUM_WAGE_RATES: MinimumWageRate[] = [
 ];
 
 export function calculatePayRun(input: PayRunInput): PayRunResult {
-  const rows = input.employees.map((employee) => calculateEmployee(employee, employee.province || input.province, input.payFrequency || 26, input.otMultiplier || 1.5));
+  const periodWeeks = getPeriodWeeks(input);
+  const rows = input.employees.map((employee) => calculateEmployee(employee, employee.province || input.province, input.payFrequency || 26, input.otMultiplier || 1.5, periodWeeks));
   const totals = sumRows(rows);
   return {
     formulaVersion: `T4127 ${CURRENT_FORMULA_SOURCE.edition} effective ${CURRENT_FORMULA_SOURCE.effectiveDate}`,
@@ -188,10 +201,15 @@ export function getDefaultPayDate(periodEnd: string) {
   return isoDate(end);
 }
 
-function calculateEmployee(employee: EmployeeLine, province: string, payFrequency: number, otMultiplier: number): EmployeeResult {
-  const regularHours = Math.min(employee.regularHours, 80);
-  const overtimeHours = employee.overtimeHours + Math.max(0, employee.regularHours - 80);
-  const wages = employee.salary > 0 ? employee.salary : employee.hourlyRate * regularHours + employee.hourlyRate * otMultiplier * overtimeHours;
+function calculateEmployee(employee: EmployeeLine, province: string, payFrequency: number, otMultiplier: number, periodWeeks: number): EmployeeResult {
+  const contractHoursPerWeek = employee.contractHoursPerWeek || DEFAULT_CONTRACT_HOURS_PER_WEEK;
+  const paidWeeksPerYear = employee.paidWeeksPerYear || DEFAULT_PAID_WEEKS_PER_YEAR;
+  const derivedHourlyRate = employee.salary > 0 ? round(employee.salary / (contractHoursPerWeek * paidWeeksPerYear)) : employee.hourlyRate;
+  const effectiveHourlyRate = employee.salary > 0 ? derivedHourlyRate : employee.hourlyRate;
+  const overtimeThresholdHours = round((PROVINCIAL_OT_THRESHOLD_WEEKLY[province] ?? 40) * periodWeeks);
+  const regularHours = Math.min(employee.regularHours, overtimeThresholdHours);
+  const overtimeHours = employee.overtimeHours + Math.max(0, employee.regularHours - overtimeThresholdHours);
+  const wages = employee.salary > 0 ? employee.salary : effectiveHourlyRate * regularHours + effectiveHourlyRate * otMultiplier * overtimeHours;
   const grossPay = round(wages + employee.vacationPaid);
   const wageRate = getMinimumWageRate(province);
   const minimumWage = wageRate?.rate ?? 0;
@@ -212,11 +230,16 @@ function calculateEmployee(employee: EmployeeLine, province: string, payFrequenc
   const vacationAccrued = round(wages * employee.vacationRate);
   const netPay = round(grossPay - employeeDeductions);
   const employerCost = round(grossPay + employerContributions + vacationAccrued);
-  return { ...employee, regularHours, overtimeHours, minimumWage, minimumWageRequiredPay, minimumWageShortfall, salaryCoveredHours, rspContribution, groupInsurance, grossPay, cpp, ei, federalTax, provincialTax, employeeDeductions, employerContributions, netPay, vacationAccrued, employerCost };
+  return { ...employee, contractHoursPerWeek, paidWeeksPerYear, hourlyRate: effectiveHourlyRate, regularHours, overtimeHours, minimumWage, minimumWageRequiredPay, minimumWageShortfall, salaryCoveredHours, derivedHourlyRate, overtimeThresholdHours, rspContribution, groupInsurance, grossPay, cpp, ei, federalTax, provincialTax, employeeDeductions, employerContributions, netPay, vacationAccrued, employerCost };
 }
 
 export function getMinimumWageRate(province: string) {
   return MINIMUM_WAGE_RATES.find((rate) => rate.province === province);
+}
+
+function getPeriodWeeks(input: PayRunInput) {
+  const period = getPayPeriodInfo(input.periodStart, input.periodEnd);
+  return period.days > 0 ? period.days / 7 : DEFAULT_PAID_WEEKS_PER_YEAR / (input.payFrequency || 26);
 }
 
 function sumRows(rows: EmployeeResult[]) {
