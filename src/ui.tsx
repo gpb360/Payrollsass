@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export function Button({ children, className = '', ...props }: { children: ReactNode; className?: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button className={className} {...props}>{children}</button>;
+  return <button className={className ? `ui-button ${className}` : 'ui-button'} {...props}>{children}</button>;
 }
 
 export function Modal({ title, children, footer, onClose }: { title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
