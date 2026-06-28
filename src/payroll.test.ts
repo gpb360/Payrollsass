@@ -39,6 +39,7 @@ assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], sa
 const targetSalary = calculateSalaryForTargetNet(input, input.employees[1], 75000);
 assert.ok(Math.abs(targetSalary.annualNetPay - 75000) <= input.payFrequency * 0.01);
 assert.ok(targetSalary.annualSalary > 75000);
+assert.equal(Math.round(targetSalary.annualSalary / input.payFrequency), Math.round(targetSalary.periodSalary));
 assert.equal(result.totals.rspContribution, 175);
 assert.equal(result.totals.groupInsurance, 57);
 assert.equal(result.remittanceDueDate, '2026-08-15');

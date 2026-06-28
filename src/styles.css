@@ -646,6 +646,46 @@ thead th { background: var(--surface-2); color: var(--muted-ink); font-size: 12p
   gap: 10px;
   flex-wrap: wrap;
 }
+.employee-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.employee-list-panel {
+  padding: 14px;
+}
+.employee-list {
+  display: grid;
+  gap: 8px;
+}
+.employee-list-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 10px;
+}
+.employee-list-row:hover,
+.employee-list-row.selected {
+  border-color: color-mix(in srgb, var(--blue), var(--line) 45%);
+  background: var(--blue-soft);
+}
+.employee-list-row span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.employee-list-row small {
+  color: var(--muted-ink);
+  font-size: 12px;
+}
 .employee-profile { margin-bottom: 18px; }
 .employee-setup-grid {
   display: grid;
@@ -682,7 +722,8 @@ thead th { background: var(--surface-2); color: var(--muted-ink); font-size: 12p
 }
 .panel.contract-summary {
   background: var(--surface);
-  padding: 16px;
+  box-shadow: none;
+  padding: 0;
 }
 .contract-summary-head {
   display: flex;
@@ -708,7 +749,7 @@ thead th { background: var(--surface-2); color: var(--muted-ink); font-size: 12p
 }
 .contract-fields {
   display: grid;
-  grid-template-columns: repeat(5, minmax(112px, 1fr));
+  grid-template-columns: repeat(2, minmax(160px, 1fr));
   gap: 8px;
   align-items: end;
 }
@@ -834,7 +875,7 @@ thead th { background: var(--surface-2); color: var(--muted-ink); font-size: 12p
   }
   .details-menu { position: static; width: auto; margin: 14px; }
   .main-grid, .lower-grid { padding: 14px; }
-  .two, .mini-metrics, .profile-grid, .employee-setup-grid, .contract-grid, .contract-summary-grid, .contract-fields, .contract-summary-metrics { grid-template-columns: 1fr; }
+  .two, .mini-metrics, .profile-grid, .employee-setup-grid, .employee-workspace-grid, .contract-grid, .contract-summary-grid, .contract-fields, .contract-summary-metrics { grid-template-columns: 1fr; }
   .employee-head { display: grid; grid-template-columns: 1fr; }
 }
 

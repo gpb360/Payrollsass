@@ -343,6 +343,7 @@ function EmployeePortal({ input, result, updateEmployee, addEmployee, selectedEm
   const periods = employee ? buildDemoEmployeePeriods(input, employee.id) : [];
   const [selectedPayStub, setSelectedPayStub] = useState<typeof periods[number] | null>(null);
   const [stubOpen, setStubOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState<'profile' | 'pay' | null>(null);
   const totals = sumEmployeePeriods(periods);
   if (!employee) return <section className="panel narrow"><h2>Employee View</h2><p className="warning">No employee is available for this pay run.</p></section>;
   const selectedKey = selectedPayStub?.payRun.payRunName;
@@ -355,49 +356,64 @@ function EmployeePortal({ input, result, updateEmployee, addEmployee, selectedEm
           <p>{employee.employeeNumber} · {input.payRunName} · {formatDateRange(input.periodStart, input.periodEnd)} · Paid {formatDateLabel(input.payDate)}</p>
         </div>
         <div className="employee-actions">
-          <label className="field employee-picker">
-            <span>Employee</span>
-            <select value={employee.id} onChange={(event) => { setSelectedEmployeeId(event.target.value); setSelectedPayStub(null); setStubOpen(false); }}>
-              {result.rows.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}
-            </select>
-          </label>
+          <Button variant="outline" onClick={() => setDetailOpen('profile')}>Profile</Button>
+          <Button variant="outline" onClick={() => setDetailOpen('pay')}>Pay Setup</Button>
           <Button variant="outline" disabled={!selectedPayStub} onClick={() => setStubOpen(true)}>Pay Stub</Button>
           {canEditPayroll && <Button variant="outline" onClick={addEmployee}>Add Employee</Button>}
         </div>
       </div>
 
-      <section className="employee-setup-grid">
-        <section className="panel employee-profile">
-          <div className="section-kicker">Profile</div>
-          <h2>Personal Information</h2>
-          <div className="profile-grid compact">
-            <Field label="Address" value={employee.address} onChange={(address) => updateEmployee(employee.id, { address })} />
-            <Field label="Banking Information" value={employee.bankingInfo} onChange={(bankingInfo) => updateEmployee(employee.id, { bankingInfo })} />
-            <Field label="Contact Number" value={employee.contactNumber} onChange={(contactNumber) => updateEmployee(employee.id, { contactNumber })} />
-            <ReadOnlyField label="Payroll Province" value={employee.province} />
+      <section className="employee-workspace-grid">
+        <section className="panel employee-list-panel">
+          <div className="panel-title">
+            <h2>Employees</h2>
+            <span>{result.rows.length} total</span>
+          </div>
+          <div className="employee-list">
+            {result.rows.map((row) => (
+              <button
+                type="button"
+                className={row.id === employee.id ? 'employee-list-row selected' : 'employee-list-row'}
+                key={row.id}
+                onClick={() => { setSelectedEmployeeId(row.id); setSelectedPayStub(null); setStubOpen(false); }}
+              >
+                <span><b>{row.name}</b><small>{row.employeeNumber} · {row.province}</small></span>
+                <span>{formatMoney(row.netPay)}</span>
+              </button>
+            ))}
           </div>
         </section>
-        <EmployeeContractPanel input={input} employee={employee} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />
-      </section>
 
-      <section className="panel pay-statements-panel">
-        <div className="panel-title">
-          <div>
-            <div className="section-kicker">History</div>
-            <h2>Pay Statements</h2>
+        <section className="panel pay-statements-panel">
+          <div className="panel-title">
+            <div>
+              <div className="section-kicker">History</div>
+              <h2>Pay Statements</h2>
+            </div>
+            <span>{periods.length} periods</span>
           </div>
-          <span>{periods.length} periods</span>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Pay Run</th><th>Period</th><th>Date Paid</th><th>Gross Pay</th><th>CPP</th><th>EI</th><th>Tax</th><th>Deductions</th><th>Net Pay</th><th>Vacation Accrued</th></tr></thead>
-            <tbody>
-              {periods.map((period) => <tr className={selectedKey === period.payRun.payRunName ? 'selected-row' : ''} key={period.payRun.payRunName} onClick={() => setSelectedPayStub(period)}><td>{period.payRun.payRunName}</td><td>{formatDateRange(period.payRun.periodStart, period.payRun.periodEnd)}</td><td>{formatDateLabel(period.payRun.payDate)}</td><td>{formatMoney(period.row.grossPay)}</td><td>{formatMoney(period.row.cpp)}</td><td>{formatMoney(period.row.ei)}</td><td>{formatMoney(period.row.federalTax + period.row.provincialTax)}</td><td>{formatMoney(period.row.employeeDeductions)}</td><td className="money">{formatMoney(period.row.netPay)}</td><td>{formatMoney(period.row.vacationAccrued)}</td></tr>)}
-              <tr className="total"><td>Totals</td><td>{periods.length} periods</td><td></td><td>{formatMoney(totals.grossPay)}</td><td>{formatMoney(totals.cpp)}</td><td>{formatMoney(totals.ei)}</td><td>{formatMoney(totals.federalTax + totals.provincialTax)}</td><td>{formatMoney(totals.cpp + totals.ei + totals.federalTax + totals.provincialTax + totals.rspContribution + totals.otherDeductions + totals.groupInsurance)}</td><td className="money">{formatMoney(totals.netPay)}</td><td>{formatMoney(totals.vacationAccrued)}</td></tr>
-            </tbody>
-          </table>
-        </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Pay Run</th><th>Period</th><th>Date Paid</th><th>Gross Pay</th><th>CPP</th><th>EI</th><th>Tax</th><th>Deductions</th><th>Net Pay</th><th>Vacation Accrued</th></tr></thead>
+              <tbody>
+                {periods.map((period) => <tr className={selectedKey === period.payRun.payRunName ? 'selected-row' : ''} key={period.payRun.payRunName} onClick={() => setSelectedPayStub(period)}><td>{period.payRun.payRunName}</td><td>{formatDateRange(period.payRun.periodStart, period.payRun.periodEnd)}</td><td>{formatDateLabel(period.payRun.payDate)}</td><td>{formatMoney(period.row.grossPay)}</td><td>{formatMoney(period.row.cpp)}</td><td>{formatMoney(period.row.ei)}</td><td>{formatMoney(period.row.federalTax + period.row.provincialTax)}</td><td>{formatMoney(period.row.employeeDeductions)}</td><td className="money">{formatMoney(period.row.netPay)}</td><td>{formatMoney(period.row.vacationAccrued)}</td></tr>)}
+                <tr className="total"><td>Totals</td><td>{periods.length} periods</td><td></td><td>{formatMoney(totals.grossPay)}</td><td>{formatMoney(totals.cpp)}</td><td>{formatMoney(totals.ei)}</td><td>{formatMoney(totals.federalTax + totals.provincialTax)}</td><td>{formatMoney(totals.cpp + totals.ei + totals.federalTax + totals.provincialTax + totals.rspContribution + totals.otherDeductions + totals.groupInsurance)}</td><td className="money">{formatMoney(totals.netPay)}</td><td>{formatMoney(totals.vacationAccrued)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
+      {detailOpen === 'profile' && <Modal title={`${employee.name} Profile`} onClose={() => setDetailOpen(null)} footer={<Button type="button" onClick={() => setDetailOpen(null)}>Done</Button>}>
+        <div className="profile-grid compact">
+          <Field label="Address" value={employee.address} onChange={(address) => updateEmployee(employee.id, { address })} />
+          <Field label="Banking Information" value={employee.bankingInfo} onChange={(bankingInfo) => updateEmployee(employee.id, { bankingInfo })} />
+          <Field label="Contact Number" value={employee.contactNumber} onChange={(contactNumber) => updateEmployee(employee.id, { contactNumber })} />
+          <ReadOnlyField label="Payroll Province" value={employee.province} />
+        </div>
+      </Modal>}
+      {detailOpen === 'pay' && <Modal title={`${employee.name} Pay Setup`} onClose={() => setDetailOpen(null)} footer={<Button type="button" onClick={() => setDetailOpen(null)}>Done</Button>}>
+        <EmployeeContractPanel input={input} employee={employee} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />
+      </Modal>}
       {selectedPayStub && stubOpen && <PayStubPanel employee={employee} payRun={selectedPayStub.payRun} row={selectedPayStub.row} onClose={() => setStubOpen(false)} />}
     </section>
   );
@@ -431,12 +447,12 @@ function EmployeeContractPanel({ input, employee, updateEmployee, canEditPayroll
           <NumberField label="Target Annual Net" value={targetNetPay} onChange={setTargetNetPay} disabled={!canEditPayroll} />
           <ReadOnlyField label="Salary Needed" value={formatMoney(targetSalary.annualSalary)} />
           <ReadOnlyField label="Period Salary" value={formatMoney(targetSalary.periodSalary)} />
-          <Button type="button" variant="outline" onClick={() => updateEmployee(employee.id, { salary: targetSalary.periodSalary, hourlyRate: 0 })} disabled={!canEditPayroll}>Use Salary</Button>
+          <Button type="button" variant="outline" onClick={() => updateEmployee(employee.id, { salary: targetSalary.annualSalary, hourlyRate: 0 })} disabled={!canEditPayroll}>Apply Annual Salary</Button>
         </div>
         <div className="contract-summary-metrics">
-          <span>Derived Hourly <b>{formatMoney(employee.derivedHourlyRate)}</b></span>
-          <span>OT Threshold <b>{employee.overtimeThresholdHours}h</b></span>
-          <span>Minimum Floor <b>{formatMoney(employee.minimumWage)}</b></span>
+          <span>Base hourly equivalent <b>{formatMoney(employee.derivedHourlyRate)}</b></span>
+          <span>OT starts after <b>{employee.overtimeThresholdHours}h / period</b></span>
+          <span>Minimum required this period <b>{formatMoney(employee.minimumWageRequiredPay)}</b></span>
         </div>
       </div>
       {warning}
