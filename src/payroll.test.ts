@@ -14,12 +14,13 @@ const input: PayRunInput = {
   employees: [
     { id: '1', name: 'Alex Martin', salary: 0, hourlyRate: 38, regularHours: 80, overtimeHours: 4, vacationRate: 0.04, vacationPaid: 0, rspContribution: 75, extraTax: 25, otherDeductions: 40, groupInsurance: 22, ytdPensionable: 18000, ytdCpp: 920, ytdInsurable: 18000, ytdEi: 290, cppExempt: false, eiExempt: false },
     { id: '2', name: 'Sarah Brown', salary: 2500, hourlyRate: 0, regularHours: 0, overtimeHours: 0, vacationRate: 0.04, vacationPaid: 0, rspContribution: 100, extraTax: 0, otherDeductions: 100, groupInsurance: 35, ytdPensionable: 12000, ytdCpp: 610, ytdInsurable: 12000, ytdEi: 196, cppExempt: false, eiExempt: false },
+    { id: '3', name: 'Casey Contractor', workerType: 'contractor', contractorFee: 1800, salary: 0, hourlyRate: 0, regularHours: 0, overtimeHours: 0, vacationRate: 0.04, vacationPaid: 0, rspContribution: 0, extraTax: 0, otherDeductions: 0, groupInsurance: 0, ytdPensionable: 0, ytdCpp: 0, ytdInsurable: 0, ytdEi: 0, cppExempt: true, eiExempt: true },
   ],
 };
 
 const result = calculatePayRun(input);
 const weeklyResult = calculatePayRun({ ...input, payFrequency: 52, periodEnd: '2026-07-07' });
-assert.equal(result.rows.length, 2);
+assert.equal(result.rows.length, 3);
 assert.equal(result.rows[0].grossPay, 3268);
 assert.equal(MINIMUM_WAGE_RATES.length, 13);
 assert.equal(result.rows[0].minimumWage, 17.6);
@@ -28,7 +29,12 @@ assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[1], sa
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], regularHours: 90, overtimeHours: 0 }] }).rows[0].overtimeHours, 2);
 assert.equal(result.rows[0].cpp, 186.44);
 assert.equal(result.rows[0].ei, 53.27);
-assert.equal(result.totals.grossPay, 5768);
+assert.equal(result.rows[2].grossPay, 1800);
+assert.equal(result.rows[2].cpp + result.rows[2].ei + result.rows[2].federalTax + result.rows[2].provincialTax, 0);
+assert.equal(result.rows[2].vacationAccrued + result.rows[2].minimumWageRequiredPay + result.rows[2].overtimeHours, 0);
+assert.equal(result.totals.payrollGrossPay, 5768);
+assert.equal(result.totals.contractorFees, 1800);
+assert.equal(result.totals.grossPay, 7568);
 assert.notEqual(weeklyResult.totals.cpp, result.totals.cpp);
 assert.notEqual(weeklyResult.totals.federalTax, result.totals.federalTax);
 assert.notEqual(weeklyResult.totals.netPay, result.totals.netPay);
@@ -50,6 +56,7 @@ assert.ok(result.totals.netPay > 0);
 
 const journal = createJournalEntry(result);
 assert.equal(journal.find((row) => row.name === 'RSP Payable')?.credit, 175);
+assert.equal(journal.find((row) => row.name === 'Contractor Fees Expense')?.debit, 1800);
 assert.equal(journal.find((row) => row.name === 'Group Insurance Payable')?.credit, 57);
 assert.equal(journal.find((row) => row.name === 'CPP Payable')?.credit, result.totals.cpp * 2);
 assert.equal(journal.find((row) => row.name === 'EI Payable')?.credit, Math.round((result.totals.ei + result.totals.employerContributions - result.totals.cpp) * 100) / 100);

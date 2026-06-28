@@ -25,8 +25,8 @@ type PayrollReviewTableProps = {
 };
 
 const PROVINCES = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT'];
-const DEFAULT_COLUMN_ORDER = ['employeeNumber', 'name', 'province', 'salary', 'contractHoursPerWeek', 'hourlyRate', 'regularHours', 'overtimeHours', 'groupInsurance', 'otherDeductions', 'grossPay', 'cpp', 'ei', 'federalTax', 'provincialTax', 'netPay', 'rspContribution', 'vacationAccrued', 'employerCost'];
-const TOTAL_COLUMNS = new Set(['groupInsurance', 'grossPay', 'cpp', 'ei', 'federalTax', 'provincialTax', 'netPay', 'rspContribution', 'vacationAccrued', 'employerCost']);
+const DEFAULT_COLUMN_ORDER = ['employeeNumber', 'name', 'workerType', 'province', 'salary', 'contractorFee', 'contractHoursPerWeek', 'hourlyRate', 'regularHours', 'overtimeHours', 'groupInsurance', 'otherDeductions', 'grossPay', 'cpp', 'ei', 'federalTax', 'provincialTax', 'netPay', 'rspContribution', 'vacationAccrued', 'employerCost'];
+const TOTAL_COLUMNS = new Set(['contractorFee', 'groupInsurance', 'grossPay', 'cpp', 'ei', 'federalTax', 'provincialTax', 'netPay', 'rspContribution', 'vacationAccrued', 'employerCost']);
 
 export function PayrollReviewTable({ result, updateEmployee, addEmployee, compact = false, canEditPayroll = true }: PayrollReviewTableProps) {
   const [query, setQuery] = useState('');
@@ -43,6 +43,7 @@ export function PayrollReviewTable({ result, updateEmployee, addEmployee, compac
   const columns = useMemo<ColumnDef<EmployeeResult>[]>(() => [
     textColumn('employeeNumber', '#', 92),
     textColumn('name', 'Employee', 180),
+    workerTypeColumn(updateEmployee, canEditPayroll),
     {
       id: 'province',
       accessorKey: 'province',
@@ -54,20 +55,21 @@ export function PayrollReviewTable({ result, updateEmployee, addEmployee, compac
         </select>
       ),
     },
-    moneyEditColumn('salary', 'Salary', updateEmployee, canEditPayroll),
-    moneyEditColumn('contractHoursPerWeek', 'Contract Hrs/Wk', updateEmployee, canEditPayroll, (row) => row.contractHoursPerWeek ?? 40),
+    moneyEditColumn('salary', 'Salary', updateEmployee, canEditPayroll, undefined, (row) => row.workerType === 'contractor'),
+    moneyEditColumn('contractorFee', 'Contractor Fee', updateEmployee, canEditPayroll, (row) => row.contractorFee ?? 0, (row) => row.workerType !== 'contractor'),
+    moneyEditColumn('contractHoursPerWeek', 'Contract Hrs/Wk', updateEmployee, canEditPayroll, (row) => row.contractHoursPerWeek ?? 40, (row) => row.workerType === 'contractor'),
     moneyEditColumn('hourlyRate', 'Hourly', updateEmployee, canEditPayroll, (row) => row.hourlyRate, (row) => row.salary > 0),
     moneyEditColumn('regularHours', 'Reg', updateEmployee, canEditPayroll),
-    moneyEditColumn('overtimeHours', 'OT', updateEmployee, canEditPayroll),
-    moneyEditColumn('groupInsurance', 'Group Ins', updateEmployee, canEditPayroll),
-    moneyEditColumn('otherDeductions', 'Other', updateEmployee, canEditPayroll),
+    moneyEditColumn('overtimeHours', 'OT', updateEmployee, canEditPayroll, undefined, (row) => row.workerType === 'contractor'),
+    moneyEditColumn('groupInsurance', 'Group Ins', updateEmployee, canEditPayroll, undefined, (row) => row.workerType === 'contractor'),
+    moneyEditColumn('otherDeductions', 'Other', updateEmployee, canEditPayroll, undefined, (row) => row.workerType === 'contractor'),
     moneyColumn('grossPay', 'Gross Pay'),
     moneyColumn('cpp', 'CPP'),
     moneyColumn('ei', 'EI'),
     moneyColumn('federalTax', 'Federal Tax'),
     moneyColumn('provincialTax', 'Provincial Tax'),
     moneyColumn('netPay', 'Net Pay', 'money'),
-    moneyEditColumn('rspContribution', 'RSP', updateEmployee, canEditPayroll, (row) => row.rspContribution),
+    moneyEditColumn('rspContribution', 'RSP', updateEmployee, canEditPayroll, (row) => row.rspContribution, (row) => row.workerType === 'contractor'),
     moneyColumn('vacationAccrued', 'Vacation'),
     moneyColumn('employerCost', 'Employer Cost'),
   ], [canEditPayroll, updateEmployee]);
@@ -175,8 +177,18 @@ function moneyEditColumn(key: keyof EmployeeLine, label: string, updateEmployee:
   };
 }
 
+function workerTypeColumn(updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void, canEditPayroll: boolean): ColumnDef<EmployeeResult> {
+  return {
+    id: 'workerType',
+    accessorFn: (row) => row.workerType ?? 'employee',
+    header: 'Type',
+    size: 138,
+    cell: ({ row, getValue }) => <select className="cell-input text-cell" value={String(getValue())} onChange={(event) => updateEmployee(row.original.id, event.target.value === 'contractor' ? { workerType: 'contractor', salary: 0, overtimeHours: 0, vacationPaid: 0, rspContribution: 0, extraTax: 0, otherDeductions: 0, groupInsurance: 0, cppExempt: true, eiExempt: true } : { workerType: 'employee', contractorFee: 0, cppExempt: false, eiExempt: false })} disabled={!canEditPayroll}><option value="employee">Employee</option><option value="contractor">Contractor</option></select>,
+  };
+}
+
 function searchableRow(row: EmployeeResult) {
-  return [row.employeeNumber, row.name, row.province, row.salary, row.hourlyRate, row.regularHours, row.overtimeHours, row.groupInsurance, row.otherDeductions, row.grossPay, row.cpp, row.ei, row.federalTax, row.provincialTax, row.netPay, row.rspContribution, row.vacationAccrued, row.employerCost].join(' ').toLowerCase();
+  return [row.employeeNumber, row.name, row.workerType ?? 'employee', row.province, row.salary, row.contractorFee, row.hourlyRate, row.regularHours, row.overtimeHours, row.groupInsurance, row.otherDeductions, row.grossPay, row.cpp, row.ei, row.federalTax, row.provincialTax, row.netPay, row.rspContribution, row.vacationAccrued, row.employerCost].join(' ').toLowerCase();
 }
 
 function sumVisible(rows: EmployeeResult[], key: keyof EmployeeResult) {

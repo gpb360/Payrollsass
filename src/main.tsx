@@ -35,6 +35,7 @@ const employees: EmployeeLine[] = [
   line('6', 'Foster, Olivia', 0, 28.85, 80, 0, 50),
   line('7', 'Gagnon, Luc', 0, 25.24, 80, 0, 0),
   line('8', 'Hill, Emma', 0, 24.04, 80, 0, 0),
+  { ...line('9', 'Ibrahim, Noor', 0, 0, 0, 0, 0), workerType: 'contractor', contractorFee: 1800, cppExempt: true, eiExempt: true },
 ];
 
 const seed: PayRunInput = {
@@ -52,14 +53,14 @@ const seed: PayRunInput = {
 };
 
 function line(id: string, name: string, salary: number, hourlyRate: number, regularHours: number, overtimeHours: number, otherDeductions: number): EmployeeLine {
-  return { id, employeeNumber: `E${id.padStart(4, '0')}`, name, province: 'ON', address: '', bankingInfo: '', contactNumber: '', salary, hourlyRate, contractHoursPerWeek: 40, paidWeeksPerYear: 52, regularHours, overtimeHours, vacationRate: 0.04, vacationPaid: 0, rspContribution: 0, extraTax: 0, otherDeductions, groupInsurance: 0, chequeNumber: '', ytdPensionable: 12000, ytdCpp: 600, ytdInsurable: 12000, ytdEi: 190, cppExempt: false, eiExempt: false, qpipExempt: true };
+  return { id, employeeNumber: `E${id.padStart(4, '0')}`, name, workerType: 'employee', province: 'ON', address: '', bankingInfo: '', contactNumber: '', contractorFee: 0, salary, hourlyRate, contractHoursPerWeek: 40, paidWeeksPerYear: 52, regularHours, overtimeHours, vacationRate: 0.04, vacationPaid: 0, rspContribution: 0, extraTax: 0, otherDeductions, groupInsurance: 0, chequeNumber: '', ytdPensionable: 12000, ytdCpp: 600, ytdInsurable: 12000, ytdEi: 190, cppExempt: false, eiExempt: false, qpipExempt: true };
 }
 
 function loadInput() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const saved = raw ? { ...seed, ...JSON.parse(raw) } : seed;
-    return { ...saved, otMultiplier: saved.otMultiplier ?? 1.5, employees: saved.employees.map((employee: EmployeeLine, index: number) => ({ ...employee, employeeNumber: employee.employeeNumber ?? `E${String(index + 1).padStart(4, '0')}`, province: employee.province ?? saved.province, address: employee.address ?? '', bankingInfo: employee.bankingInfo ?? '', contactNumber: employee.contactNumber ?? '', contractHoursPerWeek: employee.contractHoursPerWeek ?? 40, paidWeeksPerYear: employee.paidWeeksPerYear ?? 52 })) };
+    return { ...saved, otMultiplier: saved.otMultiplier ?? 1.5, employees: saved.employees.map((employee: EmployeeLine, index: number) => ({ ...employee, workerType: employee.workerType ?? 'employee', employeeNumber: employee.employeeNumber ?? `E${String(index + 1).padStart(4, '0')}`, province: employee.province ?? saved.province, address: employee.address ?? '', bankingInfo: employee.bankingInfo ?? '', contactNumber: employee.contactNumber ?? '', contractorFee: employee.contractorFee ?? 0, contractHoursPerWeek: employee.contractHoursPerWeek ?? 40, paidWeeksPerYear: employee.paidWeeksPerYear ?? 52 })) };
   } catch {
     return seed;
   }
@@ -193,10 +194,12 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
             id,
             employeeNumber: `E${String(nextNumber).padStart(4, '0')}`,
             name,
+            workerType: 'employee',
             province: current.province,
             address: '',
             bankingInfo: '',
             contactNumber: '',
+            contractorFee: 0,
             salary: 0,
             hourlyRate: 0,
             contractHoursPerWeek: 40,
@@ -247,7 +250,8 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
     const problems = [
       !input.companyName.trim() && 'Company is required.',
       !input.employees.length && 'At least one employee is required.',
-      input.employees.some((employee) => employee.salary <= 0 && employee.hourlyRate <= 0) && 'Every employee needs salary or hourly pay.',
+      input.employees.some((employee) => (employee.workerType ?? 'employee') === 'employee' && employee.salary <= 0 && employee.hourlyRate <= 0) && 'Every employee needs salary or hourly pay.',
+      input.employees.some((employee) => employee.workerType === 'contractor' && (employee.contractorFee ?? 0) <= 0 && employee.hourlyRate <= 0) && 'Every contractor needs a contractor fee or hourly rate.',
       result.rows.some((row) => row.minimumWageShortfall > 0) && 'Minimum wage shortfall must be fixed before saving.',
       periodInfo.warning,
       input.payDate < input.periodEnd && 'Pay date is before the period end.',
@@ -420,10 +424,39 @@ function EmployeePortal({ input, result, updateEmployee, addEmployee, selectedEm
 }
 
 function EmployeeContractPanel({ input, employee, updateEmployee, canEditPayroll }: { input: PayRunInput; employee: ReturnType<typeof calculatePayRun>['rows'][number]; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; canEditPayroll: boolean }) {
+  const workerType = employee.workerType ?? 'employee';
   const payType = employee.salary > 0 ? 'salary' : 'hourly';
   const shortfall = employee.minimumWageShortfall > 0;
   const [targetNetPay, setTargetNetPay] = useState(75000);
   const targetSalary = calculateSalaryForTargetNet(input, employee, targetNetPay);
+  const workerTypeField = <label className="field"><span>Worker Type</span><select value={workerType} onChange={(event) => updateEmployee(employee.id, event.target.value === 'contractor' ? { workerType: 'contractor', salary: 0, overtimeHours: 0, vacationPaid: 0, rspContribution: 0, extraTax: 0, otherDeductions: 0, groupInsurance: 0, cppExempt: true, eiExempt: true } : { workerType: 'employee', contractorFee: 0, cppExempt: false, eiExempt: false })} disabled={!canEditPayroll}><option value="employee">Employee - payroll</option><option value="contractor">Contractor - service payment</option></select></label>;
+  if (workerType === 'contractor') {
+    return (
+      <section className="panel contract-summary">
+        <div className="contract-summary-head">
+          <div>
+            <div className="section-kicker">Contractor</div>
+            <h2>Contractor Payment Setup</h2>
+            <p>Service payments are excluded from CPP, EI, tax withholding, vacation, minimum-wage, and overtime calculations.</p>
+          </div>
+          <span className="ok">AP payment</span>
+        </div>
+        <div className="contract-summary-grid">
+          <div className="contract-fields">
+            {workerTypeField}
+            <NumberField label="Contractor Fee" value={employee.contractorFee ?? employee.grossPay} onChange={(contractorFee) => updateEmployee(employee.id, { contractorFee })} disabled={!canEditPayroll} />
+            <NumberField label="Hourly Rate" value={employee.hourlyRate} onChange={(hourlyRate) => updateEmployee(employee.id, { hourlyRate, contractorFee: 0 })} disabled={!canEditPayroll} />
+            <NumberField label="Billable Hours" value={employee.regularHours} onChange={(regularHours) => updateEmployee(employee.id, { regularHours, contractorFee: 0 })} disabled={!canEditPayroll} />
+          </div>
+          <div className="contract-summary-metrics">
+            <span>Payment this period <b>{formatMoney(employee.grossPay)}</b></span>
+            <span>Payroll deductions <b>{formatMoney(0)}</b></span>
+            <span>Net payable <b>{formatMoney(employee.netPay)}</b></span>
+          </div>
+        </div>
+      </section>
+    );
+  }
   const payTypeField = <label className="field"><span>Pay Type</span><select value={payType} onChange={(event) => updateEmployee(employee.id, event.target.value === 'hourly' ? { salary: 0 } : { salary: employee.salary || employee.hourlyRate * (employee.contractHoursPerWeek ?? 40) * (employee.paidWeeksPerYear ?? 52) })} disabled={!canEditPayroll}><option value="hourly">Hourly</option><option value="salary">Salary</option></select></label>;
   const salaryField = <NumberField label="Annual Salary" value={employee.salary} onChange={(salary) => updateEmployee(employee.id, { salary })} disabled={!canEditPayroll || payType !== 'salary'} />;
   const hourlyField = <NumberField label="Hourly Rate" value={employee.hourlyRate} onChange={(hourlyRate) => updateEmployee(employee.id, { hourlyRate })} disabled={!canEditPayroll || payType === 'salary'} />;
@@ -435,14 +468,14 @@ function EmployeeContractPanel({ input, employee, updateEmployee, canEditPayroll
     <section className="panel contract-summary">
       <div className="contract-summary-head">
         <div>
-          <div className="section-kicker">Contract</div>
-          <h2>Contract & Pay Setup</h2>
-          <p>Salary conversion, contracted hours, OT threshold, and minimum wage floor.</p>
+          <div className="section-kicker">Employee</div>
+          <h2>Employee Pay Setup</h2>
+          <p>Salary/hourly payroll setup with deductions, overtime, vacation, and minimum-wage checks.</p>
         </div>
         <span className={shortfall ? 'status-bad' : 'ok'}>{shortfall ? 'Blocked' : 'Ready'}</span>
       </div>
       <div className="contract-summary-grid">
-        <div className="contract-fields">{payTypeField}{salaryField}{hourlyField}{contractHoursField}{paidWeeksField}</div>
+        <div className="contract-fields">{workerTypeField}{payTypeField}{salaryField}{hourlyField}{contractHoursField}{paidWeeksField}</div>
         <div className="contract-fields">
           <NumberField label="Target Annual Net" value={targetNetPay} onChange={setTargetNetPay} disabled={!canEditPayroll} />
           <ReadOnlyField label="Salary Needed" value={formatMoney(targetSalary.annualSalary)} />

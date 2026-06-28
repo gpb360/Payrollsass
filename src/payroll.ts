@@ -5,10 +5,12 @@ export type EmployeeLine = {
   id: string;
   employeeNumber: string;
   name: string;
+  workerType?: 'employee' | 'contractor';
   province: string;
   address: string;
   bankingInfo: string;
   contactNumber: string;
+  contractorFee?: number;
   salary: number;
   hourlyRate: number;
   contractHoursPerWeek?: number;
@@ -74,6 +76,8 @@ export type EmployeeResult = EmployeeLine & {
 };
 
 export type PayRunTotals = {
+  payrollGrossPay: number;
+  contractorFees: number;
   grossPay: number;
   cpp: number;
   ei: number;
@@ -226,8 +230,13 @@ export function calculateSalaryForTargetNet(input: PayRunInput, employee: Employ
 }
 
 function calculateEmployee(employee: EmployeeLine, province: string, payFrequency: number, otMultiplier: number, periodWeeks: number): EmployeeResult {
+  const workerType = employee.workerType ?? 'employee';
   const contractHoursPerWeek = employee.contractHoursPerWeek || DEFAULT_CONTRACT_HOURS_PER_WEEK;
   const paidWeeksPerYear = employee.paidWeeksPerYear || DEFAULT_PAID_WEEKS_PER_YEAR;
+  if (workerType === 'contractor') {
+    const contractorFee = employee.contractorFee ?? round((employee.hourlyRate || 0) * (employee.regularHours || 0));
+    return { ...employee, workerType, contractorFee, salary: 0, hourlyRate: employee.hourlyRate || 0, regularHours: employee.regularHours || 0, overtimeHours: 0, contractHoursPerWeek, paidWeeksPerYear, minimumWage: 0, minimumWageRequiredPay: 0, minimumWageShortfall: 0, salaryCoveredHours: 0, derivedHourlyRate: employee.hourlyRate || 0, overtimeThresholdHours: 0, rspContribution: 0, groupInsurance: 0, grossPay: contractorFee, cpp: 0, ei: 0, federalTax: 0, provincialTax: 0, employeeDeductions: 0, employerContributions: 0, netPay: contractorFee, vacationAccrued: 0, employerCost: contractorFee };
+  }
   const derivedHourlyRate = employee.salary > 0 ? round(employee.salary / (contractHoursPerWeek * paidWeeksPerYear)) : employee.hourlyRate;
   const effectiveHourlyRate = employee.salary > 0 ? derivedHourlyRate : employee.hourlyRate;
   const overtimeThresholdHours = round((PROVINCIAL_OT_THRESHOLD_WEEKLY[province] ?? 40) * periodWeeks);
@@ -268,6 +277,8 @@ function getPeriodWeeks(input: PayRunInput) {
 
 function sumRows(rows: EmployeeResult[]) {
   return rows.reduce((totals, row) => ({
+    payrollGrossPay: round(totals.payrollGrossPay + (row.workerType === 'contractor' ? 0 : row.grossPay)),
+    contractorFees: round(totals.contractorFees + (row.workerType === 'contractor' ? row.grossPay : 0)),
     grossPay: round(totals.grossPay + row.grossPay),
     cpp: round(totals.cpp + row.cpp),
     ei: round(totals.ei + row.ei),
@@ -284,7 +295,7 @@ function sumRows(rows: EmployeeResult[]) {
 }
 
 function emptyTotals() {
-  return { grossPay: 0, cpp: 0, ei: 0, federalTax: 0, provincialTax: 0, rspContribution: 0, groupInsurance: 0, employeeDeductions: 0, employerContributions: 0, netPay: 0, vacationAccrued: 0, employerCost: 0 };
+  return { payrollGrossPay: 0, contractorFees: 0, grossPay: 0, cpp: 0, ei: 0, federalTax: 0, provincialTax: 0, rspContribution: 0, groupInsurance: 0, employeeDeductions: 0, employerContributions: 0, netPay: 0, vacationAccrued: 0, employerCost: 0 };
 }
 
 export function createJournalEntry(result: PayRunResult) {
@@ -293,7 +304,8 @@ export function createJournalEntry(result: PayRunResult) {
   const cppPayable = round(result.totals.cpp * 2);
   const eiPayable = round(result.totals.ei + result.totals.employerContributions - result.totals.cpp);
   return [
-    { account: '5000', name: 'Salaries Expense', debit: result.totals.grossPay, credit: 0 },
+    { account: '5000', name: 'Salaries Expense', debit: result.totals.payrollGrossPay, credit: 0 },
+    { account: '5050', name: 'Contractor Fees Expense', debit: result.totals.contractorFees, credit: 0 },
     { account: '5100', name: 'Employer CPP/EI Expense', debit: result.totals.employerContributions, credit: 0 },
     { account: '5120', name: 'Vacation Expense', debit: result.totals.vacationAccrued, credit: 0 },
     { account: '2150', name: 'RSP Payable', debit: 0, credit: result.totals.rspContribution },
