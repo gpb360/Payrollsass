@@ -98,6 +98,12 @@ export type PayRunResult = {
   warnings: string[];
 };
 
+export type TargetNetSalaryResult = {
+  annualSalary: number;
+  periodSalary: number;
+  annualNetPay: number;
+};
+
 export type FormulaSource = {
   name: string;
   edition: string;
@@ -199,6 +205,24 @@ export function getDefaultPayDate(periodEnd: string) {
   if (!isValidDate(end)) return '';
   end.setDate(end.getDate() + 1);
   return isoDate(end);
+}
+
+export function calculateSalaryForTargetNet(input: PayRunInput, employee: EmployeeLine, annualTargetNetPay: number): TargetNetSalaryResult {
+  const payFrequency = input.payFrequency || 26;
+  const targetPeriodNetPay = annualTargetNetPay / payFrequency;
+  let low = 0;
+  let high = Math.max(targetPeriodNetPay * 2, 1);
+  const netForSalary = (salary: number) => calculateEmployee({ ...employee, salary, hourlyRate: 0, rspContribution: 0, extraTax: 0, otherDeductions: 0, groupInsurance: 0 }, employee.province || input.province, payFrequency, input.otMultiplier || 1.5, getPeriodWeeks(input)).netPay;
+
+  while (netForSalary(high) < targetPeriodNetPay) high *= 2;
+  for (let i = 0; i < 24; i += 1) {
+    const mid = (low + high) / 2;
+    if (netForSalary(mid) < targetPeriodNetPay) low = mid;
+    else high = mid;
+  }
+
+  const periodSalary = round(high);
+  return { annualSalary: round(periodSalary * payFrequency), periodSalary, annualNetPay: round(netForSalary(periodSalary) * payFrequency) };
 }
 
 function calculateEmployee(employee: EmployeeLine, province: string, payFrequency: number, otMultiplier: number, periodWeeks: number): EmployeeResult {

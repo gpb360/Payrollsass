@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MINIMUM_WAGE_RATES, calculatePayRun, createJournalEntry, formatMoney, getDefaultPayDate, getPayPeriodInfo, type EmployeeLine, type PayRunInput } from './payroll';
-import { getSession, hasApiAuth, loadWorkbookPayRunApi, login, logout, saveWorkbookPayRunApi, type AppSession } from './apiClient';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { MINIMUM_WAGE_RATES, calculatePayRun, calculateSalaryForTargetNet, createJournalEntry, formatMoney, getDefaultPayDate, getPayPeriodInfo, type EmployeeLine, type PayRunInput } from './payroll';
+import { hasApiAuth, type AppSession } from './apiClient';
+import { PayrollReviewTable } from '@/features/payroll-review/PayrollReviewTable';
+import { queryClient } from '@/features/server-state/queryClient';
+import { useCurrentPayRunQuery, useSavePayRunMutation } from '@/features/server-state/payrollQueries';
+import { useLoginMutation, useLogoutMutation, useSessionQuery } from '@/features/server-state/sessionQueries';
+import { Input } from '@/components/ui/input';
 import { Button, Modal } from './ui';
 import './styles.css';
 
@@ -61,34 +67,14 @@ function loadInput() {
 
 function Root() {
   const [session, setSession] = useState<AppSession | null>(null);
-  const [loading, setLoading] = useState(hasApiAuth);
+  const sessionQuery = useSessionQuery();
 
   useEffect(() => {
-    if (!hasApiAuth) {
-      setLoading(false);
-      return;
-    }
+    if (!hasApiAuth) return;
+    setSession(sessionQuery.data?.session ?? null);
+  }, [sessionQuery.data]);
 
-    let mounted = true;
-    getSession()
-      .then(({ session }) => {
-        if (!mounted) return;
-        setSession(session);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setSession(null);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  if (loading) return <div className="auth-shell"><div className="auth-card"><h1>Payroll Reality</h1><p>Checking session...</p></div></div>;
+  if (hasApiAuth && sessionQuery.isLoading) return <div className="auth-shell"><div className="auth-card"><h1>Payroll Reality</h1><p>Checking session...</p></div></div>;
   if (hasApiAuth && !session) return <AuthScreen onSession={setSession} />;
   return <App session={session} onSession={setSession} />;
 }
@@ -97,19 +83,16 @@ function AuthScreen({ onSession }: { onSession: (session: AppSession) => void })
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<Notice>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const loginMutation = useLoginMutation();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setSubmitting(true);
     setMessage(null);
     try {
-      const { session } = await login(email, password);
+      const { session } = await loginMutation.mutateAsync({ email, password });
       onSession(session);
     } catch (error) {
       setMessage({ tone: 'warning', text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -121,7 +104,7 @@ function AuthScreen({ onSession }: { onSession: (session: AppSession) => void })
         <label className="field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label className="field"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={6} /></label>
         {message && <div className={message.tone === 'ok' ? 'notice ok inline' : 'notice warning inline'}>{message.text}</div>}
-        <button className="primary" disabled={submitting}>{submitting ? 'Working...' : 'Sign in'}</button>
+        <Button type="submit" disabled={loginMutation.isPending}>{loginMutation.isPending ? 'Working...' : 'Sign in'}</Button>
       </form>
     </div>
   );
@@ -143,6 +126,9 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   const payRunOptions = useMemo(() => buildDemoPayRuns(input), [input]);
   const topDateRange = useMemo(() => formatDateRange(input.periodStart, input.periodEnd), [input.periodStart, input.periodEnd]);
   const canEditPayroll = !hasApiAuth || (session?.role === 'admin' && !session.readOnly);
+  const currentPayRunQuery = useCurrentPayRunQuery(seed, session?.userId, hasApiAuth && Boolean(session));
+  const savePayRunMutation = useSavePayRunMutation(session?.userId);
+  const logoutMutation = useLogoutMutation();
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(input)), [input]);
   useEffect(() => {
@@ -150,30 +136,13 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
   }, [theme]);
   useEffect(() => {
     if (!hasApiAuth || !session) return;
-    let cancelled = false;
-
-    async function loadCloudHeader() {
-      try {
-        const { input: cloudInput } = await loadWorkbookPayRunApi(seed);
-        if (cancelled) return;
-        if (!cloudInput) {
-          setNotice({ tone: 'warning', text: 'Signed in, but no company is linked to this user yet. Run the Neon seed file for the demo login.' });
-          return;
-        }
-        setInput(cloudInput);
-        setSelectedEmployeeId(cloudInput.employees[0]?.id ?? '');
-        setNotice({ tone: 'ok', text: 'Loaded workbook pay run from database.' });
-      } catch (error) {
-        if (cancelled) return;
-        setNotice({ tone: 'warning', text: `Signed in, but payroll data could not be loaded: ${error instanceof Error ? error.message : String(error)}` });
-      }
-    }
-
-    loadCloudHeader();
-    return () => {
-      cancelled = true;
-    };
-  }, [session]);
+    if (currentPayRunQuery.isError) setNotice({ tone: 'warning', text: `Signed in, but payroll data could not be loaded: ${currentPayRunQuery.error instanceof Error ? currentPayRunQuery.error.message : String(currentPayRunQuery.error)}` });
+    const cloudInput = currentPayRunQuery.data?.input;
+    if (!cloudInput) return;
+    setInput(cloudInput);
+    setSelectedEmployeeId(cloudInput.employees[0]?.id ?? '');
+    setNotice({ tone: 'ok', text: 'Loaded workbook pay run from database.' });
+  }, [currentPayRunQuery.data, currentPayRunQuery.error, currentPayRunQuery.isError, session]);
 
   function patch(patch: Partial<PayRunInput>) {
     if (!canEditPayroll) return;
@@ -301,7 +270,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
     localStorage.setItem(STORAGE_KEY, JSON.stringify(input));
     if (hasApiAuth && session) {
       try {
-        await saveWorkbookPayRunApi(input, result);
+        await savePayRunMutation.mutateAsync({ input, result });
         setNotice({ tone: 'ok', text: `Saved to database at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` });
         return;
       } catch (error) {
@@ -316,9 +285,7 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
     <main className={sidebarCollapsed ? 'shell sidebar-collapsed' : 'shell'}>
       <aside className="sidebar">
         <div className="brand"><span>R</span><div><strong>Payroll Reality</strong><small>Canadian Payroll</small></div></div>
-        <button className="nav collapse-toggle" type="button" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}><span className="nav-icon">{sidebarCollapsed ? '>' : '<'}</span><span className="nav-label">{sidebarCollapsed ? 'Expand' : 'Collapse'}</span></button>
-        <nav>{sections.map((section) => <button className={section === active ? 'nav active' : 'nav'} onClick={() => setActive(section)} key={section} title={sidebarCollapsed ? section : undefined}><span className="nav-icon">{sectionIcons[section]}</span><span className="nav-label">{section}</span></button>)}</nav>
-        <button className="nav ghost" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} title={sidebarCollapsed ? `${theme === 'light' ? 'Dark' : 'Light'} Theme` : undefined}><span className="nav-icon">{theme === 'light' ? 'Dk' : 'Lt'}</span><span className="nav-label">{theme === 'light' ? 'Dark' : 'Light'} Theme</span></button>
+        <div className="nav-suite nav-suite--compact"><button className="nav collapse-toggle" type="button" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}><span className="nav-icon">{sidebarCollapsed ? '>' : '<'}</span><span className="nav-label">{sidebarCollapsed ? 'Expand' : 'Collapse'}</span></button><nav>{sections.map((section) => <button className={section === active ? 'nav active' : 'nav'} onClick={() => setActive(section)} key={section} title={sidebarCollapsed ? section : undefined}><span className="nav-icon">{sectionIcons[section]}</span><span className="nav-label">{section}</span></button>)}</nav><button className="nav ghost" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} title={sidebarCollapsed ? `${theme === 'light' ? 'Dark' : 'Light'} Theme` : undefined}><span className="nav-icon">{theme === 'light' ? 'Dk' : 'Lt'}</span><span className="nav-label">{theme === 'light' ? 'Dark' : 'Light'} Theme</span></button></div>
         <p className="fineprint">Calculation assist only. Validate against CRA PDOC before final payroll.</p>
       </aside>
 
@@ -331,11 +298,11 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
           <span className="date-range">{topDateRange}</span>
           <span className="chip">{hasApiAuth ? session?.email ?? 'Signed in' : 'Local demo'}</span>
           <div className="top-actions">
-            {hasApiAuth && <button onClick={async () => { await logout(); onSession(null); }}>Sign out</button>}
-            {canEditPayroll && <button onClick={() => setDetailsOpen((open) => !open)}>Pay Run Details</button>}
-            <button onClick={validatePayRun}>Validate</button>
-            <button onClick={savePayRun} disabled={!canEditPayroll}>Save</button>
-            <button className="primary" onClick={() => setActive('Payroll Review')}>Calculate</button>
+            {hasApiAuth && <Button variant="outline" onClick={async () => { await logoutMutation.mutateAsync(); onSession(null); }}>Sign out</Button>}
+            {canEditPayroll && <Button variant="outline" onClick={() => setDetailsOpen((open) => !open)}>Pay Run Details</Button>}
+            <Button variant="outline" onClick={validatePayRun}>Validate</Button>
+            <Button variant="outline" onClick={savePayRun} disabled={!canEditPayroll}>Save</Button>
+            <Button onClick={() => setActive('Payroll Review')}>Calculate</Button>
           </div>
         </header>
         {!canEditPayroll && <div className="notice warning">{session?.role === 'employee' ? 'Employee view. Payroll details are read-only.' : 'Read-only support view. You can inspect payroll data, but saving and processing are disabled.'}</div>}
@@ -345,11 +312,11 @@ function App({ session, onSession }: { session: AppSession | null; onSession: (s
         {active === 'Company Setup' && <Company input={input} result={result} patch={patch} canEditPayroll={canEditPayroll} />}
         {active === 'Employees' && <EmployeePortal input={input} result={result} updateEmployee={updateEmployee} addEmployee={addEmployee} selectedEmployeeId={selectedEmployeeId} setSelectedEmployeeId={setSelectedEmployeeId} canEditPayroll={canEditPayroll} />}
         {active === 'Payroll Run' && <Dashboard input={input} updateEmployee={updateEmployee} addEmployee={addEmployee} result={result} journal={journal} exportJournal={exportJournal} canEditPayroll={canEditPayroll} />}
-        {active === 'Payroll Review' && <Review result={result} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />}
+        {active === 'Payroll Review' && <PayrollReviewTable result={result} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />}
         {active === 'Remittances' && <Remittance result={result} />}
         {active === 'Journal Entry' && <Journal journal={journal} exportJournal={exportJournal} />}
       </section>
-      {addingEmployee && <Modal title="Add Employee Worksheet" onClose={() => setAddingEmployee(false)} footer={<><Button type="button" onClick={() => setAddingEmployee(false)}>Cancel</Button><Button className="primary" type="submit" form="add-employee-form">Add Employee</Button></>}>
+      {addingEmployee && <Modal title="Add Employee Worksheet" onClose={() => setAddingEmployee(false)} footer={<><Button type="button" onClick={() => setAddingEmployee(false)}>Cancel</Button><Button type="submit" form="add-employee-form">Add Employee</Button></>}>
         <form id="add-employee-form" onSubmit={submitAddEmployee}>
           <Field label="Employee worksheet name" value={newEmployeeName} onChange={setNewEmployeeName} />
         </form>
@@ -379,18 +346,107 @@ function EmployeePortal({ input, result, updateEmployee, addEmployee, selectedEm
   const totals = sumEmployeePeriods(periods);
   if (!employee) return <section className="panel narrow"><h2>Employee View</h2><p className="warning">No employee is available for this pay run.</p></section>;
   const selectedKey = selectedPayStub?.payRun.payRunName;
-  return <section className="employee-page"><div className="employee-head"><div><span>Employee Setup</span><h2>{employee.name}</h2><p>{employee.employeeNumber} · {input.payRunName} · {formatDateRange(input.periodStart, input.periodEnd)} · Paid {formatDateLabel(input.payDate)}</p></div><div className="employee-actions"><label className="field employee-picker"><span>Employee</span><select value={employee.id} onChange={(event) => { setSelectedEmployeeId(event.target.value); setSelectedPayStub(null); setStubOpen(false); }}>{result.rows.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label><button disabled={!selectedPayStub} onClick={() => setStubOpen(true)}>Pay Stub</button>{canEditPayroll && <button onClick={addEmployee}>Add Employee</button>}</div></div><section className="employee-setup-grid"><section className="panel employee-profile"><h2>Personal Information</h2><div className="profile-grid compact"><Field label="Address" value={employee.address} onChange={(address) => updateEmployee(employee.id, { address })} /><Field label="Banking Information" value={employee.bankingInfo} onChange={(bankingInfo) => updateEmployee(employee.id, { bankingInfo })} /><Field label="Contact Number" value={employee.contactNumber} onChange={(contactNumber) => updateEmployee(employee.id, { contactNumber })} /><ReadOnlyField label="Payroll Province" value={employee.province} /></div></section><EmployeeContractPanel employee={employee} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} /></section><section className="panel"><div className="panel-title"><h2>Pay Statements</h2><span>{periods.length} periods</span></div><div className="table-wrap"><table><thead><tr><th>Pay Run</th><th>Period</th><th>Date Paid</th><th>Gross Pay</th><th>CPP</th><th>EI</th><th>Tax</th><th>Deductions</th><th>Net Pay</th><th>Vacation Accrued</th></tr></thead><tbody>{periods.map((period) => <tr className={selectedKey === period.payRun.payRunName ? 'selected-row' : ''} key={period.payRun.payRunName} onClick={() => setSelectedPayStub(period)}><td>{period.payRun.payRunName}</td><td>{formatDateRange(period.payRun.periodStart, period.payRun.periodEnd)}</td><td>{formatDateLabel(period.payRun.payDate)}</td><td>{formatMoney(period.row.grossPay)}</td><td>{formatMoney(period.row.cpp)}</td><td>{formatMoney(period.row.ei)}</td><td>{formatMoney(period.row.federalTax + period.row.provincialTax)}</td><td>{formatMoney(period.row.employeeDeductions)}</td><td className="money">{formatMoney(period.row.netPay)}</td><td>{formatMoney(period.row.vacationAccrued)}</td></tr>)}<tr className="total"><td>Totals</td><td>{periods.length} periods</td><td></td><td>{formatMoney(totals.grossPay)}</td><td>{formatMoney(totals.cpp)}</td><td>{formatMoney(totals.ei)}</td><td>{formatMoney(totals.federalTax + totals.provincialTax)}</td><td>{formatMoney(totals.cpp + totals.ei + totals.federalTax + totals.provincialTax + totals.rspContribution + totals.otherDeductions + totals.groupInsurance)}</td><td className="money">{formatMoney(totals.netPay)}</td><td>{formatMoney(totals.vacationAccrued)}</td></tr></tbody></table></div></section>{selectedPayStub && stubOpen && <PayStubPanel employee={employee} payRun={selectedPayStub.payRun} row={selectedPayStub.row} onClose={() => setStubOpen(false)} />}</section>;
+  return (
+    <section className="employee-page">
+      <div className="employee-head">
+        <div>
+          <span>Employee Setup</span>
+          <h2>{employee.name}</h2>
+          <p>{employee.employeeNumber} · {input.payRunName} · {formatDateRange(input.periodStart, input.periodEnd)} · Paid {formatDateLabel(input.payDate)}</p>
+        </div>
+        <div className="employee-actions">
+          <label className="field employee-picker">
+            <span>Employee</span>
+            <select value={employee.id} onChange={(event) => { setSelectedEmployeeId(event.target.value); setSelectedPayStub(null); setStubOpen(false); }}>
+              {result.rows.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}
+            </select>
+          </label>
+          <Button variant="outline" disabled={!selectedPayStub} onClick={() => setStubOpen(true)}>Pay Stub</Button>
+          {canEditPayroll && <Button variant="outline" onClick={addEmployee}>Add Employee</Button>}
+        </div>
+      </div>
+
+      <section className="employee-setup-grid">
+        <section className="panel employee-profile">
+          <div className="section-kicker">Profile</div>
+          <h2>Personal Information</h2>
+          <div className="profile-grid compact">
+            <Field label="Address" value={employee.address} onChange={(address) => updateEmployee(employee.id, { address })} />
+            <Field label="Banking Information" value={employee.bankingInfo} onChange={(bankingInfo) => updateEmployee(employee.id, { bankingInfo })} />
+            <Field label="Contact Number" value={employee.contactNumber} onChange={(contactNumber) => updateEmployee(employee.id, { contactNumber })} />
+            <ReadOnlyField label="Payroll Province" value={employee.province} />
+          </div>
+        </section>
+        <EmployeeContractPanel input={input} employee={employee} updateEmployee={updateEmployee} canEditPayroll={canEditPayroll} />
+      </section>
+
+      <section className="panel pay-statements-panel">
+        <div className="panel-title">
+          <div>
+            <div className="section-kicker">History</div>
+            <h2>Pay Statements</h2>
+          </div>
+          <span>{periods.length} periods</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Pay Run</th><th>Period</th><th>Date Paid</th><th>Gross Pay</th><th>CPP</th><th>EI</th><th>Tax</th><th>Deductions</th><th>Net Pay</th><th>Vacation Accrued</th></tr></thead>
+            <tbody>
+              {periods.map((period) => <tr className={selectedKey === period.payRun.payRunName ? 'selected-row' : ''} key={period.payRun.payRunName} onClick={() => setSelectedPayStub(period)}><td>{period.payRun.payRunName}</td><td>{formatDateRange(period.payRun.periodStart, period.payRun.periodEnd)}</td><td>{formatDateLabel(period.payRun.payDate)}</td><td>{formatMoney(period.row.grossPay)}</td><td>{formatMoney(period.row.cpp)}</td><td>{formatMoney(period.row.ei)}</td><td>{formatMoney(period.row.federalTax + period.row.provincialTax)}</td><td>{formatMoney(period.row.employeeDeductions)}</td><td className="money">{formatMoney(period.row.netPay)}</td><td>{formatMoney(period.row.vacationAccrued)}</td></tr>)}
+              <tr className="total"><td>Totals</td><td>{periods.length} periods</td><td></td><td>{formatMoney(totals.grossPay)}</td><td>{formatMoney(totals.cpp)}</td><td>{formatMoney(totals.ei)}</td><td>{formatMoney(totals.federalTax + totals.provincialTax)}</td><td>{formatMoney(totals.cpp + totals.ei + totals.federalTax + totals.provincialTax + totals.rspContribution + totals.otherDeductions + totals.groupInsurance)}</td><td className="money">{formatMoney(totals.netPay)}</td><td>{formatMoney(totals.vacationAccrued)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {selectedPayStub && stubOpen && <PayStubPanel employee={employee} payRun={selectedPayStub.payRun} row={selectedPayStub.row} onClose={() => setStubOpen(false)} />}
+    </section>
+  );
 }
 
-function EmployeeContractPanel({ employee, updateEmployee, canEditPayroll }: { employee: ReturnType<typeof calculatePayRun>['rows'][number]; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; canEditPayroll: boolean }) {
+function EmployeeContractPanel({ input, employee, updateEmployee, canEditPayroll }: { input: PayRunInput; employee: ReturnType<typeof calculatePayRun>['rows'][number]; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; canEditPayroll: boolean }) {
   const payType = employee.salary > 0 ? 'salary' : 'hourly';
   const shortfall = employee.minimumWageShortfall > 0;
-  return <section className="panel contract-panel"><div className="panel-title"><h2>Contract & Pay Setup</h2><span className={shortfall ? 'status-bad' : 'ok'}>{shortfall ? 'Blocked' : 'Ready'}</span></div><div className="contract-grid"><label className="field"><span>Pay Type</span><select value={payType} onChange={(event) => updateEmployee(employee.id, event.target.value === 'hourly' ? { salary: 0 } : { salary: employee.salary || employee.hourlyRate * (employee.contractHoursPerWeek ?? 40) * (employee.paidWeeksPerYear ?? 52) })} disabled={!canEditPayroll}><option value="hourly">Hourly</option><option value="salary">Salary</option></select></label><NumberField label="Annual Salary" value={employee.salary} onChange={(salary) => updateEmployee(employee.id, { salary })} disabled={!canEditPayroll || payType !== 'salary'} /><NumberField label="Hourly Rate" value={employee.hourlyRate} onChange={(hourlyRate) => updateEmployee(employee.id, { hourlyRate })} disabled={!canEditPayroll || payType === 'salary'} /><NumberField label="Contract Hours / Week" value={employee.contractHoursPerWeek ?? 40} onChange={(contractHoursPerWeek) => updateEmployee(employee.id, { contractHoursPerWeek })} disabled={!canEditPayroll} /><NumberField label="Paid Weeks / Year" value={employee.paidWeeksPerYear ?? 52} onChange={(paidWeeksPerYear) => updateEmployee(employee.id, { paidWeeksPerYear })} disabled={!canEditPayroll} /><ReadOnlyField label="Derived Hourly" value={formatMoney(employee.derivedHourlyRate)} /><ReadOnlyField label="Statutory OT Threshold" value={`${employee.overtimeThresholdHours} hrs / period`} /><ReadOnlyField label="Minimum Wage Floor" value={`${formatMoney(employee.minimumWage)} / hr`} /></div>{shortfall && <p className="warning">Save is blocked. Raise salary/hourly pay, reduce contract hours, or correct hours worked before processing this employee.</p>}</section>;
+  const [targetNetPay, setTargetNetPay] = useState(75000);
+  const targetSalary = calculateSalaryForTargetNet(input, employee, targetNetPay);
+  const payTypeField = <label className="field"><span>Pay Type</span><select value={payType} onChange={(event) => updateEmployee(employee.id, event.target.value === 'hourly' ? { salary: 0 } : { salary: employee.salary || employee.hourlyRate * (employee.contractHoursPerWeek ?? 40) * (employee.paidWeeksPerYear ?? 52) })} disabled={!canEditPayroll}><option value="hourly">Hourly</option><option value="salary">Salary</option></select></label>;
+  const salaryField = <NumberField label="Annual Salary" value={employee.salary} onChange={(salary) => updateEmployee(employee.id, { salary })} disabled={!canEditPayroll || payType !== 'salary'} />;
+  const hourlyField = <NumberField label="Hourly Rate" value={employee.hourlyRate} onChange={(hourlyRate) => updateEmployee(employee.id, { hourlyRate })} disabled={!canEditPayroll || payType === 'salary'} />;
+  const contractHoursField = <NumberField label="Contract Hrs/Wk" value={employee.contractHoursPerWeek ?? 40} onChange={(contractHoursPerWeek) => updateEmployee(employee.id, { contractHoursPerWeek })} disabled={!canEditPayroll} />;
+  const paidWeeksField = <NumberField label="Paid Weeks/Yr" value={employee.paidWeeksPerYear ?? 52} onChange={(paidWeeksPerYear) => updateEmployee(employee.id, { paidWeeksPerYear })} disabled={!canEditPayroll} />;
+  const warning = shortfall && <p className="warning">Save is blocked. Raise salary/hourly pay, reduce contract hours, or correct hours worked before processing this employee.</p>;
+
+  return (
+    <section className="panel contract-summary">
+      <div className="contract-summary-head">
+        <div>
+          <div className="section-kicker">Contract</div>
+          <h2>Contract & Pay Setup</h2>
+          <p>Salary conversion, contracted hours, OT threshold, and minimum wage floor.</p>
+        </div>
+        <span className={shortfall ? 'status-bad' : 'ok'}>{shortfall ? 'Blocked' : 'Ready'}</span>
+      </div>
+      <div className="contract-summary-grid">
+        <div className="contract-fields">{payTypeField}{salaryField}{hourlyField}{contractHoursField}{paidWeeksField}</div>
+        <div className="contract-fields">
+          <NumberField label="Target Annual Net" value={targetNetPay} onChange={setTargetNetPay} disabled={!canEditPayroll} />
+          <ReadOnlyField label="Salary Needed" value={formatMoney(targetSalary.annualSalary)} />
+          <ReadOnlyField label="Period Salary" value={formatMoney(targetSalary.periodSalary)} />
+          <Button type="button" variant="outline" onClick={() => updateEmployee(employee.id, { salary: targetSalary.periodSalary, hourlyRate: 0 })} disabled={!canEditPayroll}>Use Salary</Button>
+        </div>
+        <div className="contract-summary-metrics">
+          <span>Derived Hourly <b>{formatMoney(employee.derivedHourlyRate)}</b></span>
+          <span>OT Threshold <b>{employee.overtimeThresholdHours}h</b></span>
+          <span>Minimum Floor <b>{formatMoney(employee.minimumWage)}</b></span>
+        </div>
+      </div>
+      {warning}
+    </section>
+  );
 }
 
 function PayStubPanel({ employee, payRun, row, onClose }: { employee: ReturnType<typeof calculatePayRun>['rows'][number]; payRun: PayRunInput; row: ReturnType<typeof calculatePayRun>['rows'][number]; onClose: () => void }) {
   const tax = row.federalTax + row.provincialTax;
-  return <aside className="stub-panel"><div className="stub-actions"><button onClick={onClose}>Close</button><button className="primary" onClick={() => window.print()}>Print / Save PDF</button></div><div className="stub-card"><span>Pay Stub</span><h2>{employee.name}</h2><p>{employee.employeeNumber} · {payRun.payRunName}</p><div className="stub-grid"><ReadOnlyField label="Period" value={formatDateRange(payRun.periodStart, payRun.periodEnd)} /><ReadOnlyField label="Date Paid" value={formatDateLabel(payRun.payDate)} /><ReadOnlyField label="Gross Pay" value={formatMoney(row.grossPay)} /><ReadOnlyField label="Net Pay" value={formatMoney(row.netPay)} /></div><h3>Earnings</h3><dl><div><dt>Salary</dt><dd>{formatMoney(row.salary)}</dd></div><div><dt>Hourly Pay</dt><dd>{formatMoney(row.hourlyRate)}</dd></div><div><dt>Contract Hours / Week</dt><dd>{row.contractHoursPerWeek}</dd></div><div><dt>Regular Hours</dt><dd>{row.regularHours}</dd></div><div><dt>OT Hours</dt><dd>{row.overtimeHours}</dd></div><div><dt>Vacation Paid</dt><dd>{formatMoney(row.vacationPaid)}</dd></div></dl><h3>Deductions</h3><dl><div><dt>CPP</dt><dd>{formatMoney(row.cpp)}</dd></div><div><dt>EI</dt><dd>{formatMoney(row.ei)}</dd></div><div><dt>Federal + Provincial Tax</dt><dd>{formatMoney(tax)}</dd></div><div><dt>RSP</dt><dd>{formatMoney(row.rspContribution)}</dd></div><div><dt>Other / Group Insurance</dt><dd>{formatMoney(row.otherDeductions + row.groupInsurance)}</dd></div></dl><h3>Balances</h3><dl><div><dt>Vacation Accrued</dt><dd>{formatMoney(row.vacationAccrued)}</dd></div><div><dt>Employer Cost</dt><dd>{formatMoney(row.employerCost)}</dd></div></dl></div></aside>;
+  return <aside className="stub-panel"><div className="stub-actions"><Button variant="outline" onClick={onClose}>Close</Button><Button onClick={() => window.print()}>Print / Save PDF</Button></div><div className="stub-card"><span>Pay Stub</span><h2>{employee.name}</h2><p>{employee.employeeNumber} · {payRun.payRunName}</p><div className="stub-grid"><ReadOnlyField label="Period" value={formatDateRange(payRun.periodStart, payRun.periodEnd)} /><ReadOnlyField label="Date Paid" value={formatDateLabel(payRun.payDate)} /><ReadOnlyField label="Gross Pay" value={formatMoney(row.grossPay)} /><ReadOnlyField label="Net Pay" value={formatMoney(row.netPay)} /></div><h3>Earnings</h3><dl><div><dt>Salary</dt><dd>{formatMoney(row.salary)}</dd></div><div><dt>Hourly Pay</dt><dd>{formatMoney(row.hourlyRate)}</dd></div><div><dt>Contract Hours / Week</dt><dd>{row.contractHoursPerWeek}</dd></div><div><dt>Regular Hours</dt><dd>{row.regularHours}</dd></div><div><dt>OT Hours</dt><dd>{row.overtimeHours}</dd></div><div><dt>Vacation Paid</dt><dd>{formatMoney(row.vacationPaid)}</dd></div></dl><h3>Deductions</h3><dl><div><dt>CPP</dt><dd>{formatMoney(row.cpp)}</dd></div><div><dt>EI</dt><dd>{formatMoney(row.ei)}</dd></div><div><dt>Federal + Provincial Tax</dt><dd>{formatMoney(tax)}</dd></div><div><dt>RSP</dt><dd>{formatMoney(row.rspContribution)}</dd></div><div><dt>Other / Group Insurance</dt><dd>{formatMoney(row.otherDeductions + row.groupInsurance)}</dd></div></dl><h3>Balances</h3><dl><div><dt>Vacation Accrued</dt><dd>{formatMoney(row.vacationAccrued)}</dd></div><div><dt>Employer Cost</dt><dd>{formatMoney(row.employerCost)}</dd></div></dl></div></aside>;
 }
 
 function buildDemoEmployeePeriods(input: PayRunInput, employeeId: string) {
@@ -470,7 +526,7 @@ function Dashboard(props: { input: PayRunInput; updateEmployee: (id: string, pat
   return (
     <>
       <div className="main-grid">
-        <Review result={props.result} updateEmployee={props.updateEmployee} addEmployee={props.addEmployee} compact canEditPayroll={props.canEditPayroll} />
+        <PayrollReviewTable result={props.result} updateEmployee={props.updateEmployee} addEmployee={props.addEmployee} compact canEditPayroll={props.canEditPayroll} />
       </div>
       <div className="lower-grid"><Remittance result={props.result} compact /><Journal journal={props.journal} exportJournal={props.exportJournal} compact /></div>
     </>
@@ -486,23 +542,6 @@ function FormulaSourceCard({ result }: { result: ReturnType<typeof calculatePayR
   return <div className="source-card"><div><span>Formula Source</span><strong>{source.name}</strong><small>{source.edition} effective {source.effectiveDate} - verified {source.verifiedOn}</small></div><a href={source.guideUrl} target="_blank" rel="noreferrer">Open CRA guide</a></div>;
 }
 
-function Review({ result, updateEmployee, addEmployee, compact = false, canEditPayroll = true }: { result: ReturnType<typeof calculatePayRun>; updateEmployee: (id: string, patch: Partial<EmployeeLine>) => void; addEmployee?: () => void; compact?: boolean; canEditPayroll?: boolean }) {
-  const [query, setQuery] = useState('');
-  const [mode, setMode] = useState<'detail' | 'summary'>('detail');
-  const normalized = query.trim().toLowerCase();
-  const rows = normalized ? result.rows.filter((row) => searchableRow(row).includes(normalized)) : result.rows;
-  const searched = Boolean(normalized);
-  return <section className="panel review-panel"><div className="panel-title"><h2>Live Calculation Review</h2><span className="ok">Calculated locally</span></div><div className="toolbar"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, amount, CPP, EI, net..." /><button onClick={() => setQuery('')}>Filter</button><button className={mode === 'summary' ? 'active-tool' : ''} onClick={() => setMode('summary')}>Summary</button><button className={mode === 'detail' ? 'active-tool' : ''} onClick={() => setMode('detail')}>Detail</button>{addEmployee && canEditPayroll && <button onClick={addEmployee}>Add Employee</button>}</div>{searched && <p className="search-note">Showing {rows.length} match(es). Searches employee names and visible payroll values.</p>}<div className="table-wrap"><table><thead><tr><th>#</th><th>Employee</th><th>Province</th><th>Salary</th><th>Contract Hrs/Wk</th><th>Hourly</th><th>Reg</th><th>OT</th><th>Group Ins</th><th>Other</th><th>Gross Pay</th><th>CPP</th><th>EI</th><th>Federal Tax</th><th>Provincial Tax</th><th>Net Pay</th><th>RSP</th><th>Vacation</th><th>Employer Cost</th></tr></thead><tbody>{mode === 'detail' && rows.map((row) => <tr className={searched ? 'search-hit' : ''} key={row.id}><td>{row.employeeNumber}</td><td>{row.name}</td><td><select className="cell-input text-cell" value={row.province} onChange={(event) => updateEmployee(row.id, { province: event.target.value })} disabled={!canEditPayroll}>{['AB','BC','MB','NB','NL','NS','NT','NU','ON','PE','QC','SK','YT'].map((province) => <option key={province}>{province}</option>)}</select></td><td><NumberCell value={row.salary} onChange={(salary) => updateEmployee(row.id, { salary })} disabled={!canEditPayroll} /></td><td><NumberCell value={row.contractHoursPerWeek ?? 40} onChange={(contractHoursPerWeek) => updateEmployee(row.id, { contractHoursPerWeek })} disabled={!canEditPayroll} /></td><td><NumberCell value={row.hourlyRate} onChange={(hourlyRate) => updateEmployee(row.id, { hourlyRate })} disabled={!canEditPayroll || row.salary > 0} /></td><td><NumberCell value={row.regularHours} onChange={(regularHours) => updateEmployee(row.id, { regularHours })} disabled={!canEditPayroll} /></td><td><NumberCell value={row.overtimeHours} onChange={(overtimeHours) => updateEmployee(row.id, { overtimeHours })} disabled={!canEditPayroll} /></td><td><NumberCell value={row.groupInsurance} onChange={(groupInsurance) => updateEmployee(row.id, { groupInsurance })} disabled={!canEditPayroll} /></td><td><NumberCell value={row.otherDeductions} onChange={(otherDeductions) => updateEmployee(row.id, { otherDeductions })} disabled={!canEditPayroll} /></td><td>{formatMoney(row.grossPay)}</td><td>{formatMoney(row.cpp)}</td><td>{formatMoney(row.ei)}</td><td>{formatMoney(row.federalTax)}</td><td>{formatMoney(row.provincialTax)}</td><td className="money">{formatMoney(row.netPay)}</td><td><NumberCell value={row.rspContribution} onChange={(rspContribution) => updateEmployee(row.id, { rspContribution })} disabled={!canEditPayroll} /></td><td>{formatMoney(row.vacationAccrued)}</td><td>{formatMoney(row.employerCost)}</td></tr>)}<tr className="total"><td>{mode === 'summary' && searched ? 'Filtered Totals' : 'Totals'}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>{formatMoney(sumVisible(rows, 'groupInsurance'))}</td><td></td><td>{formatMoney(sumVisible(rows, 'grossPay'))}</td><td>{formatMoney(sumVisible(rows, 'cpp'))}</td><td>{formatMoney(sumVisible(rows, 'ei'))}</td><td>{formatMoney(sumVisible(rows, 'federalTax'))}</td><td>{formatMoney(sumVisible(rows, 'provincialTax'))}</td><td className="money">{formatMoney(sumVisible(rows, 'netPay'))}</td><td>{formatMoney(sumVisible(rows, 'rspContribution'))}</td><td>{formatMoney(sumVisible(rows, 'vacationAccrued'))}</td><td>{formatMoney(sumVisible(rows, 'employerCost'))}</td></tr></tbody></table></div>{!compact && result.warnings.map((warning) => <p className="warning" key={warning}>{warning}</p>)}</section>;
-}
-
-function searchableRow(row: ReturnType<typeof calculatePayRun>['rows'][number]) {
-  return [row.employeeNumber, row.name, row.province, row.salary, row.hourlyRate, row.regularHours, row.overtimeHours, row.groupInsurance, row.otherDeductions, row.grossPay, row.cpp, row.ei, row.federalTax, row.provincialTax, row.netPay, row.rspContribution, row.vacationAccrued, row.employerCost].join(' ').toLowerCase();
-}
-
-function sumVisible(rows: ReturnType<typeof calculatePayRun>['rows'], key: keyof ReturnType<typeof calculatePayRun>['totals']) {
-  return roundMoney(rows.reduce((sum, row) => sum + Number(row[key] ?? 0), 0));
-}
-
 function Remittance({ result, compact = false }: { result: ReturnType<typeof calculatePayRun>; compact?: boolean }) {
   return <section className="panel"><div className="panel-title"><h2>Remittance Summary</h2><span>Payment Date: {result.remittanceDueDate}</span></div><div className="table-wrap"><table><thead><tr><th>Type</th><th>Frequency</th><th>Remit To</th><th>Employee Portion</th><th>Employer Portion</th><th>Total Payable</th><th>Status</th></tr></thead><tbody><tr><td>CPP</td><td>Monthly</td><td>CRA</td><td>{formatMoney(result.totals.cpp)}</td><td>{formatMoney(result.totals.cpp)}</td><td>{formatMoney(result.totals.cpp * 2)}</td><td><span className="status">On Track</span></td></tr><tr><td>EI</td><td>Monthly</td><td>CRA</td><td>{formatMoney(result.totals.ei)}</td><td>{formatMoney(result.totals.ei * 1.4)}</td><td>{formatMoney(result.totals.ei * 2.4)}</td><td><span className="status">On Track</span></td></tr><tr><td>Federal Tax</td><td>Monthly</td><td>CRA</td><td>{formatMoney(result.totals.federalTax)}</td><td>-</td><td>{formatMoney(result.totals.federalTax)}</td><td><span className="status">On Track</span></td></tr><tr><td>ON Tax</td><td>Monthly</td><td>CRA</td><td>{formatMoney(result.totals.provincialTax)}</td><td>-</td><td>{formatMoney(result.totals.provincialTax)}</td><td><span className="status">On Track</span></td></tr><tr className="total"><td>Total Remittances</td><td></td><td></td><td>{formatMoney(result.totals.employeeDeductions)}</td><td>{formatMoney(result.totals.employerContributions)}</td><td>{formatMoney(result.remittanceTotal)}</td><td></td></tr></tbody></table></div>{!compact && <p className="warning">Ensure funds are available by the remittance due date.</p>}</section>;
 }
@@ -510,15 +549,15 @@ function Remittance({ result, compact = false }: { result: ReturnType<typeof cal
 function Journal({ journal, exportJournal, compact = false }: { journal: ReturnType<typeof createJournalEntry>; exportJournal: () => void; compact?: boolean }) {
   const debit = journal.reduce((sum, row) => sum + row.debit, 0);
   const credit = journal.reduce((sum, row) => sum + row.credit, 0);
-  return <section className="panel"><div className="panel-title"><h2>Journal Entry Preview</h2><button onClick={exportJournal}>Export JE</button></div><table><thead><tr><th>Account</th><th>Account Name</th><th>Debit</th><th>Credit</th></tr></thead><tbody>{journal.map((row) => <tr key={row.account}><td>{row.account}</td><td>{row.name}</td><td>{row.debit ? formatMoney(row.debit) : '-'}</td><td>{row.credit ? formatMoney(row.credit) : '-'}</td></tr>)}<tr className="total"><td>Total</td><td></td><td>{formatMoney(debit)}</td><td>{formatMoney(credit)}</td></tr></tbody></table>{!compact && <p className="ok block">Debits and credits balance.</p>}</section>;
+  return <section className="panel"><div className="panel-title"><h2>Journal Entry Preview</h2><Button variant="outline" onClick={exportJournal}>Export JE</Button></div><table><thead><tr><th>Account</th><th>Account Name</th><th>Debit</th><th>Credit</th></tr></thead><tbody>{journal.map((row) => <tr key={row.account}><td>{row.account}</td><td>{row.name}</td><td>{row.debit ? formatMoney(row.debit) : '-'}</td><td>{row.credit ? formatMoney(row.credit) : '-'}</td></tr>)}<tr className="total"><td>Total</td><td></td><td>{formatMoney(debit)}</td><td>{formatMoney(credit)}</td></tr></tbody></table>{!compact && <p className="ok block">Debits and credits balance.</p>}</section>;
 }
 
 function Field({ label, value, onChange, type = 'text', disabled = false }: { label: string; value: string; type?: string; disabled?: boolean; onChange: (value: string) => void }) {
-  return <label className="field"><span>{label}</span><input type={type} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} /></label>;
+  return <label className="field"><span>{label}</span><Input type={type} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} /></label>;
 }
 
 function NumberField({ label, value, onChange, disabled = false }: { label: string; value: number; disabled?: boolean; onChange: (value: number) => void }) {
-  return <label className="field"><span>{label}</span><input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} disabled={disabled} /></label>;
+  return <label className="field"><span>{label}</span><Input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} disabled={disabled} /></label>;
 }
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
@@ -529,16 +568,8 @@ function Select({ label, value, values, onChange, disabled = false }: { label: s
   return <label className="field"><span>{label}</span><select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>{values.map((item) => <option key={item}>{item}</option>)}</select></label>;
 }
 
-function NumberCell({ value, onChange, step = '0.01', disabled = false }: { value: number; step?: string; disabled?: boolean; onChange: (value: number) => void }) {
-  return <input className="cell-input" type="number" step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} disabled={disabled} />;
-}
-
-function CheckCell({ checked, onChange, disabled = false }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
-  return <input className="check-cell" type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />;
-}
-
 function Metric({ label, value }: { label: string; value: string }) {
   return <div className="metric"><b>{value}</b><span>{label}</span></div>;
 }
 
-createRoot(document.getElementById('root')!).render(<Root />);
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}><Root /></QueryClientProvider>);

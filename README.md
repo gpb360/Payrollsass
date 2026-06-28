@@ -37,6 +37,7 @@ Docs:
 - `docs/neon-seed.sql`
 - `docs/market-research.md`
 - `docs/product-plan.md`
+- `docs/frontend-architecture.md`
 - `docs/agent-workflow.md`
 - `docs/implementation-agents.md`
 - `docs/run-summary.md`

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MINIMUM_WAGE_RATES, calculatePayRun, createJournalEntry, getDefaultPayDate, getPayPeriodInfo, getRemittanceDueDate, type PayRunInput } from './payroll';
+import { MINIMUM_WAGE_RATES, calculatePayRun, calculateSalaryForTargetNet, createJournalEntry, getDefaultPayDate, getPayPeriodInfo, getRemittanceDueDate, type PayRunInput } from './payroll';
 
 const input: PayRunInput = {
   companyName: 'ABC Consulting Inc.',
@@ -36,6 +36,9 @@ assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], cp
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], cppExempt: true, eiExempt: true }] }).rows[0].ei, 0);
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], vacationPaid: 200, extraTax: 10, vacationRate: 0.06, chequeNumber: '1001' }] }).rows[0].vacationAccrued, 196.08);
 assert.equal(calculatePayRun({ ...input, employees: [{ ...input.employees[0], salary: 1000, hourlyRate: 0, regularHours: 80, overtimeHours: 0 }] }).rows[0].minimumWageShortfall, 408);
+const targetSalary = calculateSalaryForTargetNet(input, input.employees[1], 75000);
+assert.ok(Math.abs(targetSalary.annualNetPay - 75000) <= input.payFrequency * 0.01);
+assert.ok(targetSalary.annualSalary > 75000);
 assert.equal(result.totals.rspContribution, 175);
 assert.equal(result.totals.groupInsurance, 57);
 assert.equal(result.remittanceDueDate, '2026-08-15');
